@@ -40,7 +40,7 @@ echo $! > /tmp/surge-watch.pid
 
 监听是持续进程，必须重定向 stdout/stderr，并记录本次 PID 以便清理。确认订阅建立后再发探测（跨工具调用可用 `delay`），记录时间与 `socket.getsockname()` 的源 IP/端口。只结束本次监听进程。
 
-`log watch` 不回放历史；近期留存细节用 `log memory`，较长历史用 `log file`。原始 JSON Lines 包含订阅确认和事件 envelope：
+`log watch` 不回放历史；近期留存细节用 `log memory`，较长历史用 `log file`。Mac Controller 后端是持续 JSON Lines（含订阅确认帧），按 `data` 取字段；**MCP 后端**把 `log watch` 映射成 `watch_events(events=["log"], seconds=1–60)`，一次返回有界结果，不是流，也没有 `hasMore`。原始 JSON Lines 包含订阅确认和事件 envelope：
 
 ```json
 {"result":"Log watch subscribed"}
@@ -81,11 +81,15 @@ surge-cli --raw feature set packet-capture off
 ```sh
 surge-cli --raw dump performance
 surge-cli --raw dump rule-usage
+surge-cli --raw dump traffic-stat-breakdown policy host
+surge-cli --raw dump traffic-stat-records today
+surge-cli --raw dump dns-lookup-times
+surge-cli --raw dump policy-usage
 surge-cli --raw benchmark rule-matching
 surge-cli --raw benchmark encryption 25
 ```
 
-`benchmark encryption` 测量 Surge 所在设备的本地加密性能，不是网络带宽。
+`traffic-stat-breakdown` 必须给两个维度（host、policy、interface、process、device 中选两个，空格分隔，作为一个带引号参数）；`traffic-stat-records` 的 period 是 `today`、`this-month` 或 `last-month`；`policy-usage` 是最近使用评分，十分钟后衰减到 0。`benchmark encryption` 测量 Surge 所在设备的本地加密性能，不是网络带宽。
 
 排查 Tailscale/WireGuard 时，用策略名（来自 `dump policy`，line-hash 也可）读取运行时状态：
 

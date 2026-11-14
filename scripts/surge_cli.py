@@ -9,9 +9,9 @@ from pathlib import Path
 signal.signal(signal.SIGPIPE, signal.SIG_DFL)
 
 DEFAULT_REMOTE = os.getenv("SURGE_CLI_REMOTE", "http://127.0.0.1:6171")
-HTTP_HINT = ("Surge iOS only serves the HTTP API; Surge Mac serves the CLI protocol.\n"
-             "iOS:  -r http://127.0.0.1:6171   (HTTP API, X-Key)\n"
-             "Mac:  -r 127.0.0.1:6170          (CLI line protocol)")
+HTTP_HINT = ("Choose the listener's protocol explicitly.\n"
+             "HTTP/MCP: -r http://127.0.0.1:6171 (iOS 6.0+, Mac 6.11+)\n"
+             "Controller: -r 127.0.0.1:6170 (external-controller-access required)")
 VALIDATE_URL = "https://services.nssurge.com/v1/config/validate"
 CONTINUOUS_COMMANDS = {("log", "watch"), ("diagnostics",)}
 FINITE_STREAM_COMMANDS = {("test-policy-bandwidth",), ("benchmark", "encryption"), ("test-ponte",)}
@@ -21,12 +21,12 @@ Usage: surge-cli <command> [arguments]
 
 Command groups:
   Status       status, summary, version
-  Routing      mode, global-policy, policy-group, policy detail|avoid, rule match, rule temp
-  Profile      profile, profile section, module, feature, capture-filter, capture sessions,
+  Routing      mode, global-policy, policy-group, policy detail|avoid (policy-avoid), rule match|explain, rule temp
+  Profile      profile, profile section, module, feature, capture-filter, capture-session,
                managed-profile, external-resource
   Network      dns, geoip, http probe, test, diagnostics, flush dns
   Inspection   dump, watch, log, logbook, proxy-runtime-status
-  Automation   script, script-log, benchmark
+  Automation   script, script-log, benchmark, mcp
   Gateway      device, vmnet, security ban
   Control      reload, restart-engine, switch-profile, kill, stop, unattended-upgrade
   Environment  environment, set, set-log-level
@@ -38,15 +38,17 @@ Use `help <command>` for detailed usage, for example:
 
 Available parameters:
   --raw - Output raw JSON instead of human-readable format
-  --remote/-r <host:port> - Connect to a remote Surge instance
+  --remote/-r <host:port | http(s)://host:port> - Connect to a remote Surge instance
   --password-stdin - Read the remote password from stdin
   Remote password fallback: SURGE_CLI_PASSWORD, then secure terminal prompt
 Utilities:
   --check/-c <path> - Validate a profile with the official Surge beta service (uploads profile content)
 
 Minis defaults:
-  Controller: 127.0.0.1:6170
+  Controller: http://127.0.0.1:6171 (MCP HTTP)
   Credential: SURGE_CLI_PASSWORD in Minis Environment Variables
+  MCP: mcp tools | mcp schema <tool> | mcp call <tool> <args.json|->
+  Official aliases on HTTP: policy-avoid, module show, capture-session
 """
 
 HELP = {
@@ -58,13 +60,15 @@ HELP = {
 "policy-group":"Usage:\n  policy-group list\n  policy-group get <group>\n  policy-group set <group> <policy|auto>",
 "rule":"Usage: rule <match|explain> <host|url> [port] [key=value ...]\n       rule temp <list | add | remove | set-policy | flush>\n\nEvaluate active rules or manage temporary rules.",
 "rule temp":"Usage:\n  rule temp list\n  rule temp add <rule>\n  rule temp remove <rule>\n  rule temp set-policy <rule> <policy>\n  rule temp flush",
-"profile":"Usage: profile <list | current | diff | check <name> | switch <name> | section ...>\n\n`list`/`check` are macOS only. See `help profile section`.",
-"profile section":"Usage:\n  profile section list\n  profile section get <name>\n  profile section set <name> <file|-> [revision]\n\nRead or replace one profile section in the file that actually holds it (follows #!include).\n`get` prints the text without its [header]; --raw adds file, editable, exists, revision.\n`set` uploads the file content (base64), validates the whole profile first, writes, then reloads.\nPass the revision from list/get so a concurrent change is refused. `-` reads stdin (not with --password-stdin).\nContent may include secrets (proxy passwords).",
-"capture-filter":"Usage:\n  capture-filter list\n  capture-filter get <in-memory|on-disk>\n  capture-filter set <in-memory|on-disk> <option>=<value> [...]\n\nin-memory: recent requests while HTTP capture is off; on-disk: an HTTP capture session.\nOptions (applied in order; nothing changes if one is invalid):\n  http-only=<on|off>  hide-crash-reporter=<on|off>  hide-apple=<on|off>  hide-udp=<on|off>\n  type=<off|with-keywords|without-keywords|pattern>\n  keywords=<a,b,...>  (replace list; empty clears)\n  add-keyword=<k>  remove-keyword=<k>  enable-keyword=<k>  disable-keyword=<k>\n\nExample:\n  surge-cli capture-filter set on-disk type=pattern keywords= add-keyword='-*google*' add-keyword='*'",
-"module":"Usage: module <list | get <name> | enable <name...> | disable <name...>>\n\nMatches by #!name, not file name. `get` returns the module text plus parsed header/sections/scripts/MITM hosts.\niOS has no uninstall endpoint (DELETE /v1/modules/... -> 405): to remove a module, delete it in the app.",
-"policy":"Usage:\n  policy detail <name>\n  policy avoid <list | clear | add <name> | remove <name>>\n\n`detail` shows one policy exactly as parsed. `avoid` temporarily keeps a policy out of automatic group decisions\n(url-test, fallback, load-balance, smart) without changing the profile.",
-"capture":"Usage:\n  capture sessions [--size]\n  capture requests <session> [filter] [--limit N] [--offset N] [--detail]\n  capture body <id> [request|response]\n  capture session-body <session> <key> [request|response] [--offset N]\n\nRead HTTP capture sessions saved on disk. `session-body` reads at most 512 KB per call; increase --offset to continue.",
-"feature":"Usage: feature <list | get <name> | set <name> <on|off>>\n\nFeatures: mitm, rewrite, scripting, capture, packet-capture, cellular-mode.",
+"profile":"Usage: profile <list | current | diff | check <name> | switch <name> | section ...>\n\n`list`/`check` are macOS only. See `help profile section`.\nOn the HTTP/MCP backend, current is resolved from get_status and diff fetches original + effective.",
+"profile section":"Usage:\n  profile section list\n  profile section get <name>\n  profile section set <name> <file|-> [revision]\n\nRead or replace one profile section in the file that actually holds it (follows #!include).\n`get` prints the text without its [header]; --raw adds file, editable, exists, revision.\n`set` uploads the file content, validates the whole profile first, writes, then reloads.\nThe MCP workflow requires the revision from get/list for replace, so pass it back. `-` reads stdin (not with --password-stdin).\nContent may include secrets (proxy passwords).",
+"capture-filter":"Usage:\n  capture-filter list\n  capture-filter get <in-memory|on-disk>\n  capture-filter set <in-memory|on-disk> <option>=<value> [...]\n\nin-memory: recent requests while HTTP capture is off; on-disk: an HTTP capture session.\nOptions (HTTP/MCP applies keywords, add, remove, enable, disable in that order):\n  http-only=<on|off>  hide-crash-reporter=<on|off>  hide-apple=<on|off>  hide-udp=<on|off>\n  type=<off|with-keywords|without-keywords|pattern>\n  keywords=<a,b,...>  (replace list; empty clears)\n  add-keyword=<k>  remove-keyword=<k>  enable-keyword=<k>  disable-keyword=<k>\n\nExample:\n  surge-cli capture-filter set on-disk type=pattern keywords= add-keyword='-*google*' add-keyword='*'",
+"module":"Usage: module <list | get <name> | enable <name...> | disable <name...>>\n       module show <name>  (official alias of get)\n\nMatches by #!name, not file name. `get` returns the module text plus parsed header/sections/scripts/MITM hosts.\niOS has no uninstall endpoint (DELETE /v1/modules/... -> 405): to remove a module, delete it in the app.",
+"policy":"Usage:\n  policy detail <name>\n  policy avoid <list | clear | add <name> | remove <name>>\n\n`detail` shows one policy exactly as parsed. `avoid` temporarily keeps a policy out of automatic group decisions\n(url-test, fallback, load-balance, smart) without changing the profile. The official CLI spelling is policy-avoid.\nAvoidance is a soft preference, not exclusion: an automatic group can still select an avoided policy if all members are unavailable.",
+"policy-avoid":"Usage:\n  policy-avoid list\n  policy-avoid add <policy>\n  policy-avoid remove <policy>\n  policy-avoid clear\n\nOfficial spelling of policy avoid; accepted on the HTTP/MCP backend too.",
+"capture":"Usage:\n  capture sessions [--size]\n  capture requests <session> [filter] [--limit N] [--offset N] [--detail]\n  capture body <id> [request|response]\n  capture session-body <session> <key> [request|response] [--offset N]\n\nOfficial spellings on HTTP: capture-session list [include-size] | dump <session> [filter=] [limit=] [offset=] | data <session> <key> <request|response> [offset=].\nMCP returns at most 512 KB per body call; increase offset to continue (no length parameter).\nUnknown option=value is rejected rather than ignored.",
+"capture-session":"Usage (official spelling):\n  capture-session list [include-size]\n  capture-session dump <session> [filter=TEXT] [limit=N] [offset=N]\n  capture-session data <session> <key> <request|response> [offset=N]\n\nAlias of capture; MCP has no length parameter, so paginate with offset.",
+"feature":"Usage: feature <list | get <name> | set <name> <on|off>>\n\nFeatures: mitm, rewrite, scripting, capture, packet-capture, cellular-mode. System Proxy and Enhanced Mode are macOS only.\nThe MCP result reflects the actual state reported by the controller.",
 "dns":"Usage:\n  dns lookup <domain> [interface=<bsd-name>]\n  dns trace <domain> [interface=<bsd-name>]",
 "geoip":"Usage: geoip <ip-address>",
 "http":"Usage: http probe <url> [policy]",
@@ -72,18 +76,19 @@ HELP = {
 "diagnostics":"Usage: diagnostics\n\nRun streaming network diagnostics.",
 "flush":"Usage: flush dns",
 "dump":"Usage: dump <type> [arguments]\n\nConnection data: active, recent, request\nTraffic data: traffic, traffic-stat [prefix], traffic-stat-host, traffic-stat-hourly\nConfiguration: rule, temp-rule, policy, policy-group-sub-policies, profile [original|effective]\nRuntime data: dns, dns-lookup-times, auto-test-group-result, smart-group-info, policy-usage, event, performance, rule-usage\nVirtual IP: virtual-ip-db, virtual-ip <ip|domain-substring>\nMappings: map-remote, map-local",
-"watch":"Usage: watch <request|speed>\n\nContinuously print events; press Ctrl-C to unsubscribe.",
+"watch":"Usage:\n  watch <event[,event...]|speed> [1-60 seconds]\n\nEvents: request, request-update, traffic, log, dns, dns-flush, summary, environment, auto-test-group, policy-benchmark, network-changed, reload, device-name-map, real-time-speed. speed is an alias for real-time-speed.\nOn the HTTP/MCP backend this is a bounded window, not an endless stream; seconds defaults to 10 and is capped at 60.",
 "log":"Usage:\n  log [file|memory] [line-count]\n  log watch",
 "logbook":"Usage: logbook <limit>",
-"script":"Usage:\n  script list\n  script run <cron-name>\n  script evaluate <script-js-path> [mock-script-type] [timeout]",
+"script":"Usage:\n  script list\n  script run <cron-name>\n  script evaluate <script-js-path> [mock-script-type] [timeout] [engine] [argument]\n\nmock-script-type: generic | cron | event | rule | dns | http-request | http-response.\nengine: auto | jsc | webview. argument becomes $argument in Surge; quote it.",
 "benchmark":"Usage: benchmark <encryption [data-size-mib] | rule-matching>",
 "vmnet":"Usage: vmnet <status|arp|ndp|ra>\n\nInspect the VMNET virtual interface used by Enhanced/Gateway Mode. Available on macOS only.\n\n  status  Interface configuration, addresses, MTU, and table sizes\n  arp     IPv4 neighbors learned from Gateway Mode clients\n  ndp     IPv6 neighbor table\n  ra      IPv6 Router Advertisement takeover state",
 "reload":"Usage: reload\n\nApply changed profile sections whenever possible while preserving unaffected runtime state.",
 "restart-engine":"Usage: restart-engine\n\nCompletely restart the Surge engine, close active connections, and clear caches and temporary rules.",
 "kill":"Usage: kill <connection-id>",
 "stop":"Usage: stop\n\nShut down Surge.",
+"mcp":"Usage:\n  mcp tools\n  mcp schema <tool>\n  mcp call <tool> <args.json|->\n\nDirect access to the official Surge MCP tools (HTTP backend only).\nUse mcp tools to dump the runtime tools/list with inputSchema, then mcp call with a JSON object file.\nThis is how to use parameters the CLI mapping does not expose; results are one JSON response, capped at 256 KB.",
 "environment":"Usage: environment",
-"set":"Usage: set <key-path>=<value> [...]",
+"set":"Usage: set <key-path>=<value> [...]\n\nUse <nil> or (null) to remove an override. Numeric-looking values are sent as integers; quote strings that must remain strings.",
 "set-log-level":"Usage: set-log-level <log-level>",
 "managed-profile":"Usage: managed-profile update\n\nUpdate and reload the active managed profile.",
 "external-resource":"Usage:\n  external-resource list\n  external-resource update <key|all>\n\nList or update external resources used by the active profile.",
@@ -178,16 +183,16 @@ def validate_profile(path: str, raw: bool):
         print(f"Failed: {message or 'Invalid profile'}",file=sys.stderr)
     raise SystemExit(0 if result["valid"] else 1)
 
-def normalize(argv, stdin_used=False):
-    """Apply client-side argument conversions used by official surge-cli."""
+def normalize(argv, stdin_used=False, http_backend=False):
+    """Apply conversions without discarding arguments needed by the HTTP backend."""
     if argv==["summary"]: return ["dump","summary"]
-    if argv==["profile","diff"]: return ["dump","profile"]
+    if argv==["profile","diff"] and not http_backend: return ["dump","profile"]
     if argv[:3]==["rule","temp","list"] and len(argv)==3: return ["dump","temp-rule"]
     if argv[:3]==["rule","temp","add"]: return ["add-temp-rule",*argv[3:]]
     if argv[:3]==["rule","temp","remove"]: return ["del-temp-rule",*argv[3:]]
     if argv[:3]==["rule","temp","set-policy"]: return ["update-temp-rule",*argv[3:]]
     if argv==["rule","temp","flush"]: return ["flush-temp-rule"]
-    if argv[:2]==["dump","profile"] and len(argv)==3 and argv[2] in ("original","effective"):
+    if not http_backend and argv[:2]==["dump","profile"] and len(argv)==3 and argv[2] in ("original","effective"):
         # Official surge-cli sends plain `dump profile` and picks the variant client-side.
         return ["dump","profile"]
     if argv[:2]==["watch","speed"]: return ["watch","real-time-speed",*argv[2:]]
@@ -670,9 +675,14 @@ def main():
         print(HELP.get(key,MAIN_HELP)); return
     if not raw and client_side(argv): return
     original_argv=list(argv)
-    argv=normalize(argv,stdin_mode)
+    is_http = remote.startswith(("http://", "https://"))
+    if argv[:2] == ["mcp", "call"] and argv[-1:] == ["-"] and stdin_mode:
+        die("mcp call - cannot be combined with --password-stdin", 2)
+    if argv[:1] == ["mcp"] and not is_http:
+        die("mcp commands require an http:// or https:// remote", 2)
+    argv=normalize(argv,stdin_mode,http_backend=is_http)
     password=credential(stdin_mode)
-    if remote.startswith(("http://","https://")):
+    if is_http:
         sys.path.insert(0,str(Path(__file__).resolve().parent))
         from surge_mcp import BackendError, McpController
         try: values=McpController(remote,password).run(argv)

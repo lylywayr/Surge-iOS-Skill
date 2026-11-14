@@ -130,12 +130,61 @@ class McpController:
         except json.JSONDecodeError:
             return {"log": text} if name in ("get_logs", "get_script_log") else {"result": text}
 
+    def list_tools(self) -> list[dict]:
+        """Discover the serving Surge instance; tool lists are version-dependent."""
+        self._initialize()
+        tools, cursor, seen = [], None, set()
+        for _ in range(100):
+            result = self._rpc("tools/list", {"cursor": cursor} if cursor else {})
+            tools.extend(result.get("tools", []))
+            cursor = result.get("nextCursor")
+            if not cursor:
+                return tools
+            if cursor in seen:
+                raise BackendError("MCP tools/list repeated its pagination cursor")
+            seen.add(cursor)
+        raise BackendError("MCP tools/list exceeded the pagination limit")
+
     def run(self, argv: list[str]) -> list:
+        if argv[:1] == ["mcp"]:
+            if argv == ["mcp", "tools"]:
+                return [{"tools": self.list_tools()}]
+            if len(argv) == 3 and argv[1] == "schema":
+                for tool in self.list_tools():
+                    if tool.get("name") == argv[2]:
+                        return [tool]
+                raise BackendError("MCP tool not found: " + argv[2])
+            if len(argv) == 4 and argv[1] == "call":
+                import pathlib
+                import sys
+                try:
+                    text = sys.stdin.read() if argv[3] == "-" else pathlib.Path(argv[3]).read_text(encoding="utf-8-sig")
+                    args = json.loads(text)
+                except (OSError, UnicodeError, json.JSONDecodeError):
+                    raise BackendError("mcp call requires a readable UTF-8 JSON argument file (or - for stdin)") from None
+                if not isinstance(args, dict):
+                    raise BackendError("mcp call arguments must be a JSON object")
+                return [self.call(argv[2], args)]
+            raise BackendError("Usage: mcp tools | mcp schema <tool> | mcp call <tool> <args.json|->")
+        if argv == ["profile", "diff"]:
+            original = _profile_text(self.call("get_profile", {"variant": "original"}))
+            effective = _profile_text(self.call("get_profile", {"variant": "effective"}))
+            return [{"originalProfile": original, "profile": effective}]
         tool, args, adapt = route(argv)
         value = self.call(tool, args)
         if adapt:
             value = adapt(value, self)
         return [value]
+
+
+def _profile_text(value):
+    if isinstance(value, dict):
+        for key in ("result", "profile", "content"):
+            if isinstance(value.get(key), str):
+                return value[key]
+    if isinstance(value, str):
+        return value
+    raise BackendError("Unexpected get_profile response; inspect the MCP result")
 
 
 def _flag_map(argv: list[str], start: int) -> dict:
@@ -149,7 +198,25 @@ def _flag_map(argv: list[str], start: int) -> dict:
 
 
 def _off(value: str) -> bool:
-    return str(value).strip().lower() in ("on", "true", "1", "yes", "enable", "enabled")
+    text = str(value).strip().lower()
+    if text in ("on", "true", "1", "yes", "enable", "enabled"):
+        return True
+    if text in ("off", "false", "0", "no", "disable", "disabled"):
+        return False
+    raise BackendError("Expected an on/off boolean")
+
+
+def _watch_route(event: str, seconds: str = "10"):
+    known = {"real-time-speed", "traffic", "request", "request-update", "log", "dns",
+             "dns-flush", "summary", "environment", "auto-test-group", "policy-benchmark",
+             "network-changed", "reload", "device-name-map"}
+    events = ["real-time-speed" if item == "speed" else item for item in event.split(",")]
+    duration = _int(seconds)
+    if any(item not in known for item in events):
+        raise BackendError("Unknown watch event; inspect mcp schema watch_events")
+    if duration is None or not 1 <= duration <= 60:
+        raise BackendError("HTTP watch duration must be between 1 and 60 seconds")
+    return "watch_events", {"events": events, "seconds": duration}, None
 
 
 def _int(value):
@@ -178,11 +245,28 @@ def _policy_view(value, controller):
 
 
 def _section_content(value, _controller):
-    """get_profile_section returns metadata + blank line + section text."""
+    """Preserve official metadata, revision and the exact section body."""
     if isinstance(value, dict) and isinstance(value.get("result"), str):
         text = value["result"]
-        _, _, body = text.partition("\n\n")
-        return {"content": body if body else text}
+        header, separator, body = text.partition("\n\n")
+        if not separator or not header.startswith("Section:"):
+            raise BackendError("Unrecognized section response; inspect mcp call get_profile_section before editing")
+        result = {"content": body}
+        for line in header.splitlines():
+            key, colon, data = line.partition(":")
+            if not colon:
+                continue
+            key, data = key.strip().lower(), data.strip()
+            if key == "section":
+                result[key] = data.removeprefix("[").removesuffix("]")
+            elif key in ("file", "revision"):
+                result[key] = data
+            elif key in ("editable", "exists"):
+                if data.lower() in ("yes", "no", "true", "false"):
+                    result[key] = data.lower() in ("yes", "true")
+            elif key == "lines" and _int(data) is not None:
+                result[key] = int(data)
+        return result
     return value
 
 
@@ -207,6 +291,39 @@ def route(argv: list[str]):
         raise BackendError("Empty command")
     cmd = argv[0]
     a = argv
+
+    if cmd == "policy-avoid":
+        return route(["policy", "avoid", *a[1:]])
+    if a[:2] == ["module", "show"]:
+        return route(["module", "get", *a[2:]])
+    if cmd == "capture-session":
+        if a[1:2] == ["list"] and all(x == "include-size" for x in a[2:]):
+            return "list_capture_sessions", {"include_size": "include-size" in a[2:]}, None
+        if len(a) >= 3 and a[1] == "dump":
+            args = {"session": a[2]}
+            for item in a[3:]:
+                key, sep, value = item.partition("=")
+                if not sep or key not in ("filter", "limit", "offset"):
+                    raise BackendError("capture-session dump accepts filter=, limit= and offset=")
+                if key in ("limit", "offset"):
+                    num = _int(value)
+                    if num is None or num < (1 if key == "limit" else 0) or (key == "limit" and num > 500):
+                        raise BackendError("Invalid capture-session pagination")
+                    args[key] = num
+                else:
+                    args[key] = value
+            return "list_capture_session_requests", args, None
+        if len(a) >= 5 and a[1] == "data" and a[4] in ("request", "response"):
+            args = {"session": a[2], "key": a[3], "part": a[4]}
+            for item in a[5:]:
+                key, sep, value = item.partition("=")
+                if key == "length":
+                    raise BackendError("MCP get_capture_session_body has no length parameter; use offset pagination")
+                if not sep or key != "offset" or _int(value) is None or int(value) < 0:
+                    raise BackendError("capture-session data accepts offset=<nonnegative integer>")
+                args[key] = int(value)
+            return "get_capture_session_body", args, None
+        raise BackendError("Usage: capture-session list [include-size] | dump <session> [key=value...] | data <session> <key> <request|response> [offset=N]")
 
     if cmd == "status":
         return "get_status", {}, None
@@ -259,10 +376,22 @@ def route(argv: list[str]):
             port = _int(a[3]) if len(a) > 3 else None
             if port is not None:
                 args["port"] = port
-            extra = _flag_map(a, 3)
-            for key in ("url", "sni", "http_host", "protocol", "source_address", "device_name", "user_agent", "process_path", "client_mac"):
+            extra = {key.replace("-", "_"): val for key, val in _flag_map(a, 3).items()}
+            if "dest_port" in extra:
+                extra["port"] = extra.pop("dest_port")
+            strings = ("url", "sni", "http_host", "protocol", "source_address", "device_name", "user_agent", "process_path", "client_mac")
+            allowed = set(strings) | {"port", "source_port", "listen_port", "is_local"}
+            if set(extra) - allowed:
+                raise BackendError("Unknown rule option; inspect mcp schema match_rule")
+            for key in strings:
                 if key in extra:
                     args[key] = extra[key]
+            for key in ("port", "source_port", "listen_port"):
+                if key in extra:
+                    num = _int(extra[key])
+                    if num is None or not 0 <= num <= 65535:
+                        raise BackendError(f"{key} must be an integer between 0 and 65535")
+                    args[key] = num
             if "is_local" in extra:
                 args["is_local"] = _off(extra["is_local"])
             return "match_rule", args, _default_rule_policy
@@ -314,7 +443,9 @@ def route(argv: list[str]):
     if cmd == "test-policy-nat-type" and len(a) >= 2:
         return "test_policies", {"policies": [a[1]], "test": "nat-type"}, None
     if cmd == "test-policy-bandwidth" and len(a) >= 3:
-        direction = "upload" if a[1] == "upload" else "download"
+        direction = a[1]
+        if direction not in ("upload", "download"):
+            raise BackendError("Bandwidth direction must be upload or download")
         return "test_policy_bandwidth", {"policy": a[2], "direction": direction}, None
     if cmd == "test-ponte" and len(a) >= 2:
         return "test_ponte", {"device": a[1]}, None
@@ -328,9 +459,8 @@ def route(argv: list[str]):
 
     if cmd == "profile":
         sub = a[1] if len(a) > 1 else ""
-        if sub in ("current", "diff"):
-            variant = "original" if sub == "diff" else "effective"
-            return "get_profile", {"variant": variant}, None
+        if sub == "current":
+            return "get_status", {}, lambda v, _c: {k: v[k] for k in ("profile", "profile-path") if k in v}
         if sub == "switch" and len(a) >= 3:
             return "switch_profile", {"name": a[2]}, None
         if sub == "section":
@@ -344,7 +474,13 @@ def route(argv: list[str]):
         raise BackendError("Usage: profile <current | diff | switch <name> | section ...>")
 
     if a[:2] == ["dump", "profile"]:
-        return "get_profile", {}, None
+        variant = a[2] if len(a) > 2 else "effective"
+        if variant not in ("original", "effective"):
+            raise BackendError("dump profile variant must be original or effective")
+        def profile_view(value, _controller):
+            text = _profile_text(value)
+            return {"profile": text, **({"originalProfile": text} if variant == "original" else {})}
+        return "get_profile", {"variant": variant}, profile_view
     if cmd == "dump" and len(a) >= 2:
         target = a[1]
         if target in ("active", "recent"):
@@ -361,7 +497,7 @@ def route(argv: list[str]):
             return "dump_runtime_data", {"type": "traffic"}, None
         args = {"type": target}
         if len(a) > 2:
-            args["argument"] = a[2]
+            args["argument"] = " ".join(a[2:])
         return "dump_runtime_data", args, None
 
     if cmd == "module":
@@ -380,14 +516,21 @@ def route(argv: list[str]):
             return "get_status", {}, lambda v, _c: {"feature": a[2], "enabled": (v.get("features") or {}).get(a[2])}
         if len(a) >= 4 and a[1] == "set":
             enabled = _off(a[3])
-            return "set_feature", {"feature": a[2], "enabled": enabled}, lambda v, _c: {"feature": a[2], "enabled": enabled}
+            return "set_feature", {"feature": a[2], "enabled": enabled}, None
         raise BackendError("Usage: feature <list | get <name> | set <name> <on|off>>")
 
     if cmd == "capture-filter":
         if len(a) >= 2 and a[1] == "list":
             return "get_capture_filters", {}, None
         if len(a) >= 3 and a[1] == "get":
-            return "get_capture_filters", {"scope": a[2]}, None
+            if a[2] not in ("in-memory", "on-disk"):
+                raise BackendError("capture-filter scope must be in-memory or on-disk")
+            # MCP returns both scopes; select the requested one locally.
+            def filter_view(value, _controller):
+                if isinstance(value, dict) and isinstance(value.get("filters"), dict) and a[2] in value["filters"]:
+                    return {"scope": a[2], "active": value.get("active") == a[2], "filter": value["filters"][a[2]]}
+                return value  # Preserve unfamiliar/text-only responses instead of inventing state.
+            return "get_capture_filters", {}, filter_view
         if len(a) >= 4 and a[1] == "set":
             scope = a[2]
             args = {"scope": scope}
@@ -443,7 +586,9 @@ def route(argv: list[str]):
             return "get_captured_body", args, None
         if sub in ("session-body", "session-request") and len(a) >= 4:
             args = {"session": a[2], "key": a[3]}
-            if len(a) >= 5:
+            if len(a) >= 5 and not a[4].startswith("--"):
+                if a[4] not in ("request", "response"):
+                    raise BackendError("Capture body part must be request or response")
                 args["part"] = a[4]
             for i, tok in enumerate(a):
                 if tok == "--offset" and i + 1 < len(a):
@@ -462,7 +607,7 @@ def route(argv: list[str]):
             key, _, raw = pair.partition("=")
             if not _:
                 raise BackendError(f"set: expected key=value, got {pair}")
-            if raw == "<nil>":
+            if raw in ("<nil>", "(null)"):
                 values[key] = None
             elif raw.lower() in ("true", "false"):
                 values[key] = raw.lower() == "true"
@@ -480,6 +625,8 @@ def route(argv: list[str]):
             args["limit"] = _int(a[1])
         return "get_logbook", args, None
     if cmd == "log":
+        if len(a) >= 2 and a[1] == "watch":
+            return _watch_route("log", a[2] if len(a) > 2 else "10")
         args = {}
         if len(a) >= 2 and a[1] in ("file", "memory"):
             args["source"] = a[1]
@@ -504,10 +651,25 @@ def route(argv: list[str]):
             args = {"code": code}
             mock = a[3] if len(a) > 3 else "generic"
             types = {"generic": "generic", "cron": "cron", "event": "event", "rule": "rule",
-                     "dns": "dns", "http-request": "http-request", "http-response": "http-response"}
-            args["type"] = types.get(mock, "generic")
-            if len(a) > 4 and _int(a[4]):
-                args["timeout"] = max(1, min(60, _int(a[4])))
+                     "dns": "dns", "http-request": "http-request", "http-response": "http-response",
+                     "0": "generic", "1": "http-response", "2": "http-request", "3": "cron",
+                     "4": "event", "5": "rule", "6": "dns"}
+            if mock not in types:
+                raise BackendError("Unknown script type")
+            args["type"] = types[mock]
+            if len(a) > 4:
+                duration = _int(a[4])
+                if duration is None or not 1 <= duration <= 60:
+                    raise BackendError("Script timeout must be between 1 and 60 seconds")
+                args["timeout"] = duration
+            if len(a) > 5:
+                if a[5] not in ("auto", "jsc", "webview"):
+                    raise BackendError("Script engine must be auto, jsc or webview")
+                args["engine"] = a[5]
+            if len(a) > 6:
+                args["argument"] = a[6]
+            if len(a) > 7:
+                raise BackendError("Unexpected script arguments; quote the argument string")
             return "evaluate_script", args, None
         raise BackendError("Usage: script <list | run <cron-name> | evaluate <file> [type] [timeout]>")
     if cmd == "script-log" and len(a) >= 3:
@@ -538,9 +700,9 @@ def route(argv: list[str]):
         if a[2] == "clear":
             return "clear_security_bans", {}, None
     if cmd == "watch":
-        event = "real-time-speed" if len(a) > 1 and a[1] == "speed" else "request"
-        seconds = _int(a[2]) if len(a) > 2 else (_int(a[1]) if len(a) > 1 and _int(a[1]) else 10)
-        return "watch_events", {"events": [event], "seconds": max(1, min(60, seconds or 10))}, None
+        if len(a) not in (2, 3):
+            raise BackendError("Usage: watch <event[,event...]|speed> [1-60 seconds]")
+        return _watch_route(a[1], a[2] if len(a) > 2 else "10")
 
     raise BackendError(
         f"`{' '.join(argv)}` has no equivalent in the Surge iOS HTTP API.\n"

@@ -27,10 +27,13 @@ note='''### 1.1 Basic format (Minis)
 surge-cli [--remote host:port] [--password-stdin] [--raw] <command> [args...]
 ```
 
-- Default controller `127.0.0.1:6170`. Password from `--password-stdin` or `SURGE_CLI_PASSWORD`; never in argv.
-- Prefer `--raw` for exact controller JSON; human formatting exists only for common commands. Unknown commands are passed through to the controller.
+- Default `http://127.0.0.1:6171` (HTTP API / MCP). `-r 127.0.0.1:6170` uses the Mac Controller line protocol; `--remote` works for other instances too.
+- MCP: iOS 6.0.0+ / Mac 6.11.0+, requires `http-api-mcp = true`; stateless Streamable HTTP, every POST returns one JSON body.
+- Password from `--password-stdin` or `SURGE_CLI_PASSWORD`; never in argv.
+- Prefer `--raw` for exact JSON; human formatting exists only for common commands. The HTTP/MCP backend has a fixed route table, so unsupported commands fail explicitly instead of being passed through.
+- `mcp tools`, `mcp schema <tool>` and `mcp call <tool> <args.json|->` expose the exact official tool schema and any parameter the CLI mapping lacks.
 - `--check <path>` uploads that file to Surge's online validator (`services.nssurge.com`); there is no local parser in iSH. Redact secrets first; never upload the active profile implicitly.
-- `lsp`, interactive mode, `plugin validate|pack` are macOS-only and not available here.
+- `lsp`, interactive mode, `plugin validate|pack`, `vmnet`, `device` are macOS-only and not available here.
 
 '''
 open(sys.argv[2],'w').write(t[:s]+note+t[e:])

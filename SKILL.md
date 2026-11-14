@@ -1,25 +1,26 @@
 ---
 name: surge-ios
-description: 通过同机 Surge External Controller 检查和控制 Surge iOS，处理策略与节点、规则、DNS、连接、模块、脚本及代理诊断。涉及 Surge 专有命令或配置时使用。
+version: 2.0.0
+description: 通过 Surge HTTP API/MCP 或 Mac Controller 检查和控制 Surge（iOS/Mac），覆盖策略与节点、规则、DNS、模块、脚本、抓包与代理诊断。涉及 Surge 专有命令、配置或 MCP 工具时使用。
 ---
 
 # Surge for Minis
 
 ## 入口
 
-`surge-cli`（默认 `http://127.0.0.1:6171`，Surge iOS 的 HTTP API；`-r 127.0.0.1:6170` 则走 Surge Mac 的 CLI socket，`-r host:port` 可连其他实例），脚本化读取用 `--raw`。密码只来自 `SURGE_CLI_PASSWORD` 或 `--password-stdin`，不进参数、文件、日志或回复。检查：`[ -n "$SURGE_CLI_PASSWORD" ] && echo set || echo missing`；缺失时给 [设置 SURGE_CLI_PASSWORD](minis://settings/environments?create_key=SURGE_CLI_PASSWORD&create_value=&create_note=Surge%20External%20Controller%20password)，不让用户在聊天里发密码。30 秒内 10 次密码错误会临时封禁来源：连接被拒先停手，用 `security ban list` 查看，不反复重试。
+`surge-cli`（默认 `http://127.0.0.1:6171`，Surge 的 HTTP API/MCP；`-r 127.0.0.1:6170` 则走 Surge Mac 的 CLI socket；`-r http://host:port` 可连其他 HTTP/MCP 实例），脚本化读取用 `--raw`。密码只来自 `SURGE_CLI_PASSWORD` 或 `--password-stdin`，不进参数、文件、日志或回复。检查：`[ -n "$SURGE_CLI_PASSWORD" ] && echo set || echo missing`；缺失时给 [设置 SURGE_CLI_PASSWORD](minis://settings/environments?create_key=SURGE_CLI_PASSWORD&create_value=&create_note=Surge%20External%20Controller%20password)，不让用户在聊天里发密码。30 秒内 10 次密码错误会临时封禁来源：连接被拒先停手，用 `security ban list` 查看，不反复重试。
 
-客户端是 `scripts/surge_cli.py`（软链为 `/usr/local/bin/surge-cli`，缺失时 `ln -sf` 重建），命令原样透传，新命令一般无需改客户端。
+客户端是 `scripts/surge_cli.py`（软链为 `/usr/local/bin/surge-cli`，缺失时 `ln -sf` 重建）。它是命令映射客户端，不是官方 `surge-cli`：官方写法（`policy-avoid`、`module show`、`capture-session`、`profile section …`）已兼容；Mac Controller 后端的其余命令按行协议透传，HTTP/MCP 后端未映射的命令会明确报错。映射没有覆盖的参数用 `mcp schema <工具>` 查、`mcp call <工具> <args.json>` 调，不要改脚本硬编码。
 
-**两种后端（按 `-r` 前缀自动选）**：`http://` → Surge iOS 的 HTTP API（`POST /v1/mcp`，JSON-RPC，X-Key 鉴权，实现在 `scripts/surge_mcp.py`）；裸 `host:port` → Surge Mac 的 CLI 行协议（密码行 + 引号命令）。iOS 6.0+ 没有行协议，Mac 没有 `/v1/mcp`，别互相套。HTTP 后端覆盖：`status`、`summary`、`version`、`mode`、`global-policy`、`policy-group`、`policy detail|avoid`、`rule match|explain`、`rule temp`、`dns lookup|trace`、`flush dns`、`geoip`、`http probe`、`test*`、`diagnostics`、`benchmark`、`profile current|switch|section`、`dump *`、`module list|get|enable|disable`、`feature`、`capture-filter`、`capture sessions|requests|body|session-body`、`environment`、`set`、`set-log-level`、`log`、`logbook`、`script`、`script-log`、`kill`、`reload`、`restart-engine`、`stop`、`switch-profile`、`external-resource`、`proxy-runtime-status`、`security ban`、`watch`；`plugin`、`vmnet`、`device`、`profile list|check`、`managed-profile`、`unattended-upgrade` 在 iOS 上无对应端点，会报错而不是假装成功。`watch` 在 HTTP 后端是有界窗口（`watch request|speed [秒]`，1–60，默认 10），不是无限流。
+**两种后端（按 `-r` 前缀自动选）**：`http://` → HTTP API 的 MCP 端点（`POST /v1/mcp`，JSON-RPC，`X-Key` 或 Bearer 鉴权，实现在 `scripts/surge_mcp.py`；**iOS 6.0.0+、Mac 6.11.0+**，需 `http-api-mcp = true`）；裸 `host:port` → Mac Controller 的 CLI 行协议（密码行 + 引号命令，需 `external-controller-access`）。MCP 是无状态 Streamable HTTP：每次 POST 返回**单个 JSON**，没有逐帧流，也不要按 JSON Lines 或 `hasMore` 判断结束。HTTP 后端覆盖：`status`、`summary`、`version`、`mode`、`global-policy`、`policy-group`、`policy detail`、`policy-avoid`（=`policy avoid`）、`rule match|explain`、`rule temp`、`dns lookup|trace`、`flush dns`、`geoip`、`http probe`、`test*`、`diagnostics`、`benchmark`、`profile current|diff|switch|section`、`dump *`、`module list|show|enable|disable`、`feature`、`capture-filter`、`capture-session list|dump|data`（=`capture …`）、`environment`、`set`、`set-log-level`、`log`、`log watch`、`logbook`、`script`、`script-log`、`kill`、`reload`、`restart-engine`、`stop`、`switch-profile`、`external-resource`、`proxy-runtime-status`、`security ban`、`watch`、`mcp tools|schema|call`；`plugin`、`vmnet`、`device`、`lsp`、`managed-profile`、`unattended-upgrade`、`profile list|check` 没有 MCP 端点，会报错而不是假装成功。`watch` 在 HTTP 后端是有界窗口（`watch <event[,event...]|speed> [秒]`，1–60，默认 10），事件枚举以 `mcp schema watch_events` 为准。
 
-当前实测 **Controller Protocol 41**（Surge 6.100.0 4026，iOS 27.0.1）共 **61 个 MCP 工具**，全量清单（分组 + 必填参数）见 [mcp-tools.md](references/mcp-tools.md)。新增能力：`policy detail` 看单个策略的解析结果、`policy avoid` 临时把节点排除在自动组之外、`capture sessions` 读磁盘上的抓包会话、`module get` 看模块原文。
+当前实测 **Controller Protocol 41**（Surge 6.100.0 build 4026，iOS 27.0.1，2026-11-14 采集）共 **61 个 MCP 工具**；工具名、必填/可选参数见 [mcp-tools.md](references/mcp-tools.md)，官方 CLI 对照见 [cli-commands.md](references/cli-commands.md)。参数会随版本变化，以运行时 `surge-cli mcp tools` / `mcp schema <工具>` 为准，不要按旧表猜。`policy detail` 看单个策略的解析结果；`policy-avoid`（软避让）只是让自动组优先避开，不是排除，所有成员不可用时仍可能选中；`capture-session` 读磁盘上的抓包会话；`module show` 看模块原文与 header。
 
-iOS 不支持 `plugin`、`vmnet`、`device`、`lsp`；命令缺失或异常时先 `surge-cli --raw version` 核对 Controller Protocol，再查命令参考，不凭协议号推断。`restart-engine` 与 `reload` 不同，见变更规则。
+MCP **没有** `plugin`、`vmnet`、`device`、`reconnect-device`、`lsp`、`managed-profile`、`unattended-upgrade`、`profile list|check` 端点；官方 CLI 在 Mac 上支持其中一些，不代表 `/v1/mcp` 也有。命令缺失或异常时先 `surge-cli --raw version`、`mcp tools` 核对，再查命令参考，不凭协议号推断。`restart-engine` 与 `reload` 不同，见变更规则。
 
-改 Profile 内容：用 `profile section list|get|set`（protocol ≥31），不直接编辑挂载的文件。它会写到这一节实际所在的文件（跟随 `#!include`），写入前校验整个 Profile，写入后自动 reload。流程：`get <name> > f`，编辑 f，再执行 `set <name> f [revision]`（revision 可省；从 `get --raw` 或 `list` 拿，对不上会被拒绝写入）。`get` 返回的是 JSON 包装，节正文在 `.content`，直接回写包装会报「第 N 行格式无效」；文件带 BOM 时 `sed '^'` 之类的行首匹配会失效，改用 Python 读写。**校验是整份配置级的**：单独改 `[Proxy Group]` 里的组名、而 `[Rule]` 还指向旧名，会直接报"该规则使用了未知的策略：X"并拒绝写入。跨节改名要分三步过渡，每步都是合法配置：① 先加新名（旧名并存）→ ② 改引用方 → ③ 删旧名。`get` 的输出可能含代理密码，不要原样贴出来。抓包过滤用 `capture-filter`（protocol ≥36）；`capture sessions` / `capture requests <session>` / `capture body <id> [request|response]` 读磁盘上的抓包会话（protocol ≥41）。
+改 Profile 内容：用 `profile section list|get|set`（protocol ≥31），不直接编辑挂载的文件。它会写到这一节实际所在的文件（跟随 `#!include`），写入前校验整个 Profile，写入后自动 reload。流程：`profile section get <name>` 取得正文与 revision，编辑后 `profile section set <name> <file> <revision>`。MCP 的 `get_profile_section` 返回 `{"result":"Section: …\nFile: …\nRevision: …\nLines: …\n\n<body>"}`，正文在空行之后；本技能解析成 `content`、`revision`、`file`、`editable`、`lines`。不要把整个包装回写。**MCP 回写必须带 revision**（官方工作流要求；CLI 可省略，但建议带），对不上会被拒绝。文件带 BOM 时 `sed '^'` 之类的行首匹配会失效，改用 Python 读写。只读节（企业/托管配置、URL include、多个文件拼装、混有 `#!include` 的节）不能改。**校验是整份配置级的**：单独改 `[Proxy Group]` 里的组名、而 `[Rule]` 还指向旧名，会直接报"该规则使用了未知的策略：X"并拒绝写入。跨节改名要分三步过渡，每步都是合法配置：① 先加新名（旧名并存）→ ② 改引用方 → ③ 删旧名。`get` 的输出可能含代理密码，不要原样贴出来。抓包过滤用 `capture-filter`（protocol ≥36）；`capture-session list|dump|data`（或 `capture sessions|requests|body|session-body`）读磁盘上的抓包会话（protocol ≥41）。
 
-模块：`surge-cli module list|get|enable|disable <#!name>`，按 `#!name` 匹配（不是文件名），会自动安排 reload；返回的 `enabled` 即结果。`module get` 会返回模块原文（header、arguments、各节行数、脚本与 MITM 主机），排查"这条规则从哪来的"用它。**iOS 没有卸载端点**：API 只有 list/get/enable/disable，`DELETE /v1/modules/...` 返回 405，iSH 也访问不到 Surge 容器目录，所以删除模块只能请用户在 App 内左滑，或用 `disable` 让它不生效。新模块先把 `.sgmodule` 写入已核实的 Surge `Module/` 目录（常见挂载 `/var/minis/mounts/surge`，不覆盖同名文件），`module list` 出现后再启用。
+模块：`surge-cli module list|show|enable|disable <#!name>`（`show` 是官方写法，`get` 同义），按 `#!name` 匹配（不是文件名），会自动安排 reload；返回的 `enabled` 即结果。`module list` 给类型（internal/local/installed）、`#!version`、修改时间与各节新增行数；`module show` 再加全部 `#!` 头和模块原文（参数值不回显），排查"这条规则从哪来的"用它。Surge 不会检查远程模块是否有更新，更新仍要在 App 里做。**MCP 没有卸载端点**：只有 list/get/enable/disable，`DELETE /v1/modules/...` 返回 405，iSH 也访问不到 Surge 容器目录，所以删除模块只能请用户在 App 内左滑，或用 `disable` 让它不生效。新模块先把 `.sgmodule` 写入已核实的 Surge `Module/` 目录（常见挂载 `/var/minis/mounts/surge`，不覆盖同名文件），`module list` 出现后再启用。
 
 ## 先看状态
 
@@ -35,7 +36,8 @@ surge-cli --raw logbook 50 | python3 -c "import json,sys;r=[x for x in json.load
 
 | 任务 | 文档 |
 |---|---|
-| **MCP 工具全量清单（61 个，按功能分组 + 必填参数）** | [mcp-tools.md](references/mcp-tools.md) |
+| **MCP 工具全量清单（61 个，必填/可选参数 + schema 查询方式）** | [mcp-tools.md](references/mcp-tools.md) |
+| 官方 CLI 与 MCP/本技能命令对照、平台边界、`mcp call` 用法 | [cli-commands.md](references/cli-commands.md) |
 | 命令、响应字段、环境 key-path | [command-reference.md](references/command-reference.md)（官方，只读相关节） |
 | Profile/模块/代理/策略组/DNS/MITM/脚本配置语法 | [manual-index.md](references/manual-index.md) → 官方手册正文 |
 | 规则集选源与体积（DOMAIN-SET / RULE-SET、blackmatrix7 结构、停更清单） | [rulesets.md](references/rulesets.md) |
@@ -57,7 +59,9 @@ surge-cli --raw logbook 50 | python3 -c "import json,sys;r=[x for x in json.load
 - `dump profile` 含节点、订阅和凭据，确有必要才读，不原样输出。
 - `--check <path>` 会把文件上传到 Surge 官方在线校验服务；不自动上传当前 Profile，含凭据时先用脱敏副本并告知用户。校验器版本落后于 TestFlight 构建，新语法（如 vless）会被误报 `Unknown proxy type`，不能据此判断本机不支持；验证本机能力用 `profile section set` 写入实测（本地整档校验 + reload）。
 - `http probe`、节点/DNS/带宽测试会产生真实流量，按需执行。`benchmark encryption` 测的是本机加密性能，不是带宽。
-- `watch`、诊断、带宽测试是 JSON Lines 流，以 `hasMore=false` 或结束载荷为准，不拿首帧当结果。
+- `watch`、诊断、带宽测试在 Mac Controller 后端是持续流，Ctrl-C 结束；MCP 后端是单次有界结果（`watch` 1–60 秒），不要等 `hasMore`。
+- API key 等于 Surge 的完全控制权（含运行脚本、停 Surge），只在可信网络监听；未开 `http-api-tls` 时 key 明文传输。
+- MCP 单个结果按官方文档上限 256 KiB，超出会被截断（大流量 `dump` 可能返回不完整 JSON，解析失败先怀疑截断）；用维度/period/filter 收窄，别把截断当完整结果。
 
 ## 交付
 
@@ -65,4 +69,12 @@ surge-cli --raw logbook 50 | python3 -c "import json,sys;r=[x for x in json.load
 
 ## 维护
 
-`scripts/sync_upstream.sh <host> [--apply]` 经 SSH 从装有 Surge 的 Mac（用 `~/.ssh/config` 中用户确认的 alias）拉取官方技能：不加 `--apply` 只显示差异；加了会更新 command-reference.md（只替换 §1.1 为 Minis 说明）并写入 `references/UPSTREAM_VERSION`。官方 SKILL.md 的新流程手工合并到本文件。客户端 `scripts/surge_cli.py` 只在协议或官方本地转换变化时修改。
+官方 skill 随 Surge Mac 应用发布（`/Applications/Surge.app/Contents/Resources/Skills/`，官网没有单独下载）。有 Mac 时用 `scripts/sync_upstream.sh <host> [--apply]` 经 SSH 拉取：不加 `--apply` 只显示差异；加了会更新 command-reference.md（只替换 §1.1 为 Minis 说明）并写入 `references/UPSTREAM_VERSION`；官方 SKILL.md 的新流程手工合并到本文件。
+
+没有 Mac 时，按官方 MCP/CLI 文档更新，不假称同步了应用包：
+1. `surge-cli --raw version` 记录 Surge build 与 Controller Protocol。
+2. `surge-cli mcp tools` 导出当前 schema，对比 `references/mcp-tools.md` 的工具数、名称、必填/可选参数。
+3. 对照官方手册 [CLI](https://manual.nssurge.com/tools/cli.html) / [HTTP API](https://manual.nssurge.com/tools/http-api.html)，更新 `references/cli-commands.md` 与 `command-reference.md`。
+4. 映射变化改 `scripts/surge_mcp.py` / `surge_cli.py`，先补失败测试再改，跑 `python3 scripts/test_mcp_backend.py`（离线，不连 Surge）。
+
+客户端只做命令映射；MCP 新增的参数优先走 `mcp call`，确认是通用需求再加映射，避免把官方 CLI 的语义复制错。

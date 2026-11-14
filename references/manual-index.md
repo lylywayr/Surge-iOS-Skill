@@ -68,6 +68,8 @@
 
 ### 工具与远程控制
 
-- [Surge Mac CLI](https://manual.nssurge.com/tools/cli.html)
+- [Surge Mac CLI](https://manual.nssurge.com/tools/cli.html) — 官方 CLI 命令与 Agent Skill 安装路径
+- [HTTP API / MCP](https://manual.nssurge.com/tools/http-api.html) — iOS 6.0.0+ / Mac 6.11.0+ 的 `/v1/mcp`，工具 schema 以运行时 `tools/list` 为准
+- [HTTP Capture Automation](https://manual.nssurge.com/tools/http-capture.html) — `capture-filter` / `capture-session` 工作流
 - [Dashboard and Remote Access](https://manual.nssurge.com/tools/dashboard.html)
 - [Testing](https://manual.nssurge.com/tools/testing.html)
