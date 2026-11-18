@@ -57,7 +57,7 @@ surge-cli --raw logbook 50 | python3 -c "import json,sys;r=[x for x in json.load
 ## 隐私与外部影响
 
 - `dump profile` 含节点、订阅和凭据，确有必要才读，不原样输出。
-- `--check <path>` 会把文件上传到 Surge 官方在线校验服务；不自动上传当前 Profile，含凭据时先用脱敏副本并告知用户。校验器版本落后于 TestFlight 构建，新语法（如 vless）会被误报 `Unknown proxy type`，不能据此判断本机不支持；验证本机能力用 `profile section set` 写入实测（本地整档校验 + reload）。
+- `--check <path>` 会把文件上传到 Surge 官方在线校验服务（`POST https://services.nssurge.com/v1/config/validate`，文档见 <https://manual.nssurge.com/tools/profile-validation.html>）；不自动上传当前 Profile，含凭据时先用脱敏副本并告知用户。该服务的解析器版本**可能比本机新、也可能旧**：先用 `curl https://services.nssurge.com/v1/version`（返回如 `6012000`，即 core 6.120.0）对比本机 `surge-cli version` 的 Core 号，再判断报错是否可信；判本机能力仍以 `profile section set` 写入实测为准。服务只校验文本本身：不解析 `#!include`、不下载 rule-set / policy-path、模块文件（非完整 profile）一律判失败，单次上限 512 KB，超时 10 秒。
 - `http probe`、节点/DNS/带宽测试会产生真实流量，按需执行。`benchmark encryption` 测的是本机加密性能，不是带宽。
 - `watch`、诊断、带宽测试在 Mac Controller 后端是持续流，Ctrl-C 结束；MCP 后端是单次有界结果（`watch` 1–60 秒），不要等 `hasMore`。
 - API key 等于 Surge 的完全控制权（含运行脚本、停 Surge），只在可信网络监听；未开 `http-api-tls` 时 key 明文传输。
