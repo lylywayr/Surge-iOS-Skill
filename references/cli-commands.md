@@ -56,6 +56,7 @@
 | `script list` / `run` / `evaluate` | `list_scripts` / `run_cron_script` / `evaluate_script` | `script` |
 | `script-log` | `get_script_log` | 同名 |
 | `kill` / `reload` / `restart-engine` / `stop` | `kill_connection` / `reload_profile` / `restart_engine` / `stop_surge` | 同名 |
+| `restart-ponte-server` | `restart_ponte_server` | 同名（Ponte 未启用时失败） |
 | `external-resource` | `list_external_resources` / `update_external_resource` | 同名 |
 | `proxy-runtime-status` | `get_proxy_runtime_status` | 同名 |
 | `security ban` | `list_security_bans` / `clear_security_bans` | 同名 |
