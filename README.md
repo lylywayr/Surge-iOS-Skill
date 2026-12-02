@@ -1,6 +1,8 @@
-# surge-ios-skill
+# Surge-iOS-Skill
 
 Surge 的 Minis 技能：让 AI agent 通过 Surge 的 **HTTP API / MCP** 或 Mac Controller 检查和控制 Surge。
+
+> 仓库约定见 [AGENTS.md](AGENTS.md)：本仓库只放 Surge **agent skill** 相关文件；Surge 模块、面板、规则集、订阅脚本请放 `lylywayr/NetWork-Module`。
 
 - 后端：`POST /v1/mcp`（JSON-RPC，`X-Key` 或 Bearer 鉴权），默认 `http://127.0.0.1:6171`
 - 平台：MCP 支持 **iOS 6.0.0+ / Mac 6.11.0+**，需要 `http-api-mcp = true`；Mac Controller 行协议仍可用
@@ -11,7 +13,7 @@ Surge 的 Minis 技能：让 AI agent 通过 Surge 的 **HTTP API / MCP** 或 Ma
 
 ```sh
 cd /var/minis/skills
-git clone https://github.com/lylywayr/surge-ios-skill.git surge-ios
+git clone https://github.com/lylywayr/Surge-iOS-Skill.git surge-ios
 ln -sf /var/minis/skills/surge-ios/scripts/surge_cli.py /usr/local/bin/surge-cli
 chmod +x /var/minis/skills/surge-ios/scripts/surge_cli.py
 ```
@@ -81,6 +83,7 @@ scripts/sync_upstream_zip.sh --apply   # 写入 command-reference.md / plugin-au
 
 ## 更新记录
 
+- 2026-12-02（仓库）：更名为 `Surge-iOS-Skill`；新增 `AGENTS.md`、`CLAUDE.md`、`.github/copilot-instructions.md`，明确「skill 在本仓、模块/规则在 NetWork-Module」的边界
 - 2026-12-02（2.2.2）：重新生成 `references/mcp-tools.md` 到 **64 工具**，补 `get_diagnostic_settings` / `set_diagnostic_setting` / `restart_ponte_server`；修正 `UPSTREAM_VERSION` 为官方 Mac 包 **6.12.0 (12900)**；移除本地遗留的 `UPSTREAM_VERSIONCNmOIG`
 - 2026-12-02（2.2.1）：适配 build 4048 / 协议 46 / 64 工具；`references/diagnostics.md` 补 `rule explain` 字段契约（`steps` 恒空，ASN 只在 `matched-sub-rules`）；正文移除仓库与推送流程等环境内容
 - 2026-11-19（2.2.0）：适配 build 4034 / 协议 45 / 62 工具；补 `rulesets.md`、`plugin-authoring.md`、`sync_upstream_zip.sh`
