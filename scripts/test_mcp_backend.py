@@ -86,6 +86,10 @@ class MappingTests(unittest.TestCase):
         tool, args, _ = mcp.route(['profile', 'section', 'set', 'General', encoded, 'rev'])
         self.assertEqual(args, {'section': 'General', 'content': 'foo = bar\n', 'revision': 'rev'})
 
+    def test_restart_ponte_server_maps_to_mcp_tool(self):
+        tool, args, _ = self.mapped(['restart-ponte-server'])
+        self.assertEqual((tool, args), ('restart_ponte_server', {}))
+
     def test_original_profile_is_not_lost_in_normalize(self):
         self.assertEqual(cli.normalize(['dump', 'profile', 'original'], http_backend=True), ['dump', 'profile', 'original'])
 
