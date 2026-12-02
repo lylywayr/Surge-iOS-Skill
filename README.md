@@ -4,7 +4,7 @@ Surge 的 Minis 技能：让 AI agent 通过 Surge 的 **HTTP API / MCP** 或 Ma
 
 - 后端：`POST /v1/mcp`（JSON-RPC，`X-Key` 或 Bearer 鉴权），默认 `http://127.0.0.1:6171`
 - 平台：MCP 支持 **iOS 6.0.0+ / Mac 6.11.0+**，需要 `http-api-mcp = true`；Mac Controller 行协议仍可用
-- 实测：Surge **6.100.0 (4026)**，Controller Protocol **41**，**61 个 MCP 工具**（2026-11-14，iOS 27.0.1）
+- 实测：Surge **6.100.0 (4048)**，core **6.13.0**，Controller Protocol **46**，**64 个 MCP 工具**（2026-12-02，iOS 27.0.1）
 - 派生自 Surge Mac 应用自带的官方技能，做了 iOS / HTTP-MCP 适配，并按官方 MCP schema 补齐命令映射
 
 ## 安装（Minis）
@@ -31,6 +31,7 @@ surge-cli status
 surge-cli policy-group list
 surge-cli policy-avoid list            # 官方写法；也接受 policy avoid
 surge-cli rule match www.google.com
+surge-cli rule explain https://x       # 结论取 rule-policy / matched-sub-rules
 surge-cli profile section get General   # 返回 content + revision
 surge-cli module show <模块名>          # 官方写法；也接受 module get
 surge-cli capture-session list          # 官方写法；也接受 capture sessions
@@ -40,7 +41,7 @@ surge-cli --raw mcp call evaluate_script args.json
 ```
 
 - `surge-cli` 是命令映射客户端，不是官方 CLI；官方写法已兼容，映射没覆盖的参数用 `mcp call`。
-- 61 个 MCP 工具见 `references/mcp-tools.md`；官方 CLI 对照见 `references/cli-commands.md`。
+- 64 个 MCP 工具见 `references/mcp-tools.md`；官方 CLI 对照见 `references/cli-commands.md`。
 - 规则集选源与 DOMAIN-SET 见 `references/rulesets.md`。
 
 ## 平台差异
@@ -50,6 +51,12 @@ surge-cli --raw mcp call evaluate_script args.json
 - 无 MCP 端点：`plugin` / `vmnet` / `device` / `reconnect-device` / `lsp` / `managed-profile` / `unattended-upgrade` / `profile list|check`
 - 无模块卸载端点（只能 App 内左滑删除）
 - Profile 只能按节读写（`profile section get|set`），MCP 回写必须带 revision
+
+## 诊断陷阱
+
+`rule explain` / `match_rule` 的结论在 `rule-policy`、`final`、`matched-sub-rules`、`rule` 字段；
+**`steps` 在 `explain=true` 时恒为空数组**，拿它拼结论会一律显示 FINAL。
+规则集内的 IP 索引与 ASN 索引只在 `matched-sub-rules` 里出现（如 `IP-ASN,4837`）。
 
 ## 测试
 
@@ -61,15 +68,19 @@ python3 scripts/test_mcp_backend.py
 
 ## 更新官方技能
 
-官方 skill 随 Surge Mac 应用发布（`/Applications/Surge.app/Contents/Resources/Skills/`），官网没有单独下载。有 Mac 时：
+官方 skill 只随 Surge Mac 应用发布（`Surge.app/Contents/Resources/Skills/surge/`），没有单独下载，但 Mac 包本身是公开 zip：
 
 ```sh
-scripts/sync_upstream.sh <ssh主机> [--apply]
+scripts/sync_upstream_zip.sh           # 下载官方 zip、解包、与本地 diff
+scripts/sync_upstream_zip.sh --apply   # 写入 command-reference.md / plugin-authoring.md
 ```
 
-没有 Mac 时按官方 MCP/CLI 更新：`surge-cli --raw version` → `surge-cli mcp tools` → 对照官方 [CLI](https://manual.nssurge.com/tools/cli.html) / [HTTP API](https://manual.nssurge.com/tools/http-api.html) 修改参考与映射，并跑回归测试。
+没有网络下载条件时，也可按 `surge-cli --raw version` → `surge-cli mcp tools` → 对照官方 [CLI](https://manual.nssurge.com/tools/cli.html) / [HTTP API](https://manual.nssurge.com/tools/http-api.html) 手工更新，并跑回归测试。
+
+官方 `SKILL.md` 永不自动覆盖：它是给 Mac + 官方 `surge-cli` 二进制写的（`/Applications` 路径、`--remote`、`plugin`/`vmnet`/`device`、流式 `hasMore`），照抄会引用 iSH 里不存在的命令。
 
 ## 更新记录
 
-- 2026-11-14（2.0.0）：按官方 MCP schema（61 工具）与 CLI 更新；修正 2024-11-05 协议下的 watch/script/profile 语义；新增 `mcp tools|schema|call`、`policy-avoid`、`module show`、`capture-session`；新增 `references/cli-commands.md`；29 项离线回归
-- 2026-11-14：补充 `profile section get` 回写、`--check` 校验器滞后、规则集参考与 DoH 不抗污染
+- 2026-12-02（2.2.1）：适配 build 4048 / 协议 46 / 64 工具；`references/diagnostics.md` 补 `rule explain` 字段契约（`steps` 恒空，ASN 只在 `matched-sub-rules`）；正文移除仓库与推送流程等环境内容
+- 2026-11-19（2.2.0）：适配 build 4034 / 协议 45 / 62 工具；补 `rulesets.md`、`plugin-authoring.md`、`sync_upstream_zip.sh`
+- 2026-11-14（2.0.0）：按官方 MCP schema（61 工具）与 CLI 更新；修正旧协议下的 watch/script/profile 语义；新增 `mcp tools|schema|call`、`policy-avoid`、`module show`、`capture-session`、`references/cli-commands.md`
