@@ -28,7 +28,7 @@ Command groups:
   Inspection   dump, watch, log, logbook, proxy-runtime-status
   Automation   script, script-log, benchmark, mcp
   Gateway      device, vmnet, security ban
-  Control      reload, restart-engine, switch-profile, kill, stop, unattended-upgrade
+  Control      reload, restart-engine, restart-ponte-server, switch-profile, kill, stop, unattended-upgrade
   Environment  environment, set, set-log-level
 
 Use `help <command>` for detailed usage, for example:
@@ -84,6 +84,7 @@ HELP = {
 "vmnet":"Usage: vmnet <status|arp|ndp|ra>\n\nInspect the VMNET virtual interface used by Enhanced/Gateway Mode. Available on macOS only.\n\n  status  Interface configuration, addresses, MTU, and table sizes\n  arp     IPv4 neighbors learned from Gateway Mode clients\n  ndp     IPv6 neighbor table\n  ra      IPv6 Router Advertisement takeover state",
 "reload":"Usage: reload\n\nApply changed profile sections whenever possible while preserving unaffected runtime state.",
 "restart-engine":"Usage: restart-engine\n\nCompletely restart the Surge engine, close active connections, and clear caches and temporary rules.",
+"restart-ponte-server":"Usage: restart-ponte-server\n\nRestart this device's Ponte server: its channels are set up again and other devices' connections to it drop. Fails when Ponte is not enabled.",
 "kill":"Usage: kill <connection-id>",
 "stop":"Usage: stop\n\nShut down Surge.",
 "mcp":"Usage:\n  mcp tools\n  mcp schema <tool>\n  mcp call <tool> <args.json|->\n\nDirect access to the official Surge MCP tools (HTTP backend only).\nUse mcp tools to dump the runtime tools/list with inputSchema, then mcp call with a JSON object file.\nThis is how to use parameters the CLI mapping does not expose; results are one JSON response, capped at 256 KB.",
