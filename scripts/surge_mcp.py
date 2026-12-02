@@ -681,6 +681,8 @@ def route(argv: list[str]):
         return "reload_profile", {}, None
     if cmd == "restart-engine":
         return "restart_engine", {}, None
+    if cmd == "restart-ponte-server":
+        return "restart_ponte_server", {}, None
     if cmd == "stop":
         return "stop_surge", {}, None
     if cmd == "switch-profile" and len(a) >= 2:
@@ -710,6 +712,6 @@ def route(argv: list[str]):
         "policy-group, rule match/explain, rule temp, dns lookup/trace, flush dns, geoip, "
         "http probe, test-*, diagnostics, benchmark, profile current/switch/section, dump, "
         "module, feature, capture-filter, environment, set, set-log-level, log, logbook, "
-        "script, script-log, kill, reload, restart-engine, stop, switch-profile, "
+        "script, script-log, kill, reload, restart-engine, restart-ponte-server, stop, switch-profile, "
         "external-resource, proxy-runtime-status, security ban, watch."
     )
