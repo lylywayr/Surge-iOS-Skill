@@ -13,6 +13,7 @@ surge-cli --raw geoip 1.1.1.1
 
 - `rule match`：快速查看命中规则和最终策略。
 - `rule explain`：查看完整策略组决策路径；回答“为什么这样走”时优先使用。
+  ⚠️ 结论字段是 `rule-policy` / `final` / `matched-sub-rules` / `rule`；`steps` 在 `explain=true` 时**恒为空数组**，用它拼结论会一律显示 FINAL（踩过）。规则集内的 `IP-ASN` 只在 `matched-sub-rules` 里以 `IP-ASN,<n>` 出现。
 - `http probe <url> [policy]` 会发送真实 HEAD 请求，只在需要端到端验证时使用。
 
 DNS 污染与加密 DNS：DoH/DoT 只解决隐私和链路篡改，不等于抗污染。实测国内 DoH 端点（`doh.pub`、`dns.alidns.com`）对部分境外域名仍返回污染结果（Google 域名落到 Facebook/Twitter 段），换成 DoH 后不要假设解析已干净。判断污染用 `dns lookup` / `dns trace` 看实际应答，必要时与直连 UDP DNS、其他网络的结果对比；确认污染后改走代理侧解析或加密 DNS 到境外端点。
