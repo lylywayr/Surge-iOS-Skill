@@ -1,6 +1,6 @@
 ---
 name: surge-ios
-version: 2.2.1
+version: 2.2.2
 description: 通过 Surge HTTP API/MCP 或 Mac Controller 检查和控制 Surge（iOS/Mac），覆盖策略与节点、规则、DNS、模块、脚本、抓包与代理诊断。涉及 Surge 专有命令、配置或 MCP 工具时使用。
 ---
 
@@ -12,7 +12,7 @@ description: 通过 Surge HTTP API/MCP 或 Mac Controller 检查和控制 Surge�
 
 客户端是 `scripts/surge_cli.py`（软链为 `/usr/local/bin/surge-cli`，缺失时 `ln -sf` 重建）。它是命令映射客户端，不是官方 `surge-cli`：官方写法（`policy-avoid`、`module show`、`capture-session`、`profile section …`）已兼容；Mac Controller 后端的其余命令按行协议透传，HTTP/MCP 后端未映射的命令会明确报错。映射没有覆盖的参数用 `mcp schema <工具>` 查、`mcp call <工具> <args.json>` 调，不要改脚本硬编码。
 
-**两种后端（按 `-r` 前缀自动选）**：`http://` → HTTP API 的 MCP 端点（`POST /v1/mcp`，JSON-RPC，`X-Key` 或 Bearer 鉴权，实现在 `scripts/surge_mcp.py`；**iOS 6.0.0+、Mac 6.11.0+**，需 `http-api-mcp = true`）；裸 `host:port` → Mac Controller 的 CLI 行协议（密码行 + 引号命令，需 `external-controller-access`）。MCP 是无状态 Streamable HTTP：每次 POST 返回**单个 JSON**，没有逐帧流，也不要按 JSON Lines 或 `hasMore` 判断结束。HTTP 后端覆盖：`status`、`summary`、`version`、`mode`、`global-policy`、`policy-group`、`policy detail`、`policy-avoid`（=`policy avoid`）、`rule match|explain`、`rule temp`、`dns lookup|trace`、`flush dns`、`geoip`、`http probe`、`test*`、`diagnostics`、`benchmark`、`profile current|diff|switch|section`、`dump *`、`module list|show|enable|disable`、`feature`、`capture-filter`、`capture-session list|dump|data`（=`capture …`）、`environment`、`set`、`set-log-level`、`log`、`log watch`、`logbook`、`script`、`script-log`、`kill`、`reload`、`restart-engine`、`restart-ponte-server`、`stop`、`switch-profile`、`external-resource`、`proxy-runtime-status`、`security ban`、`watch`、`mcp tools|schema|call`；`plugin`、`vmnet`、`device`、`lsp`、`managed-profile`、`unattended-upgrade`、`profile list|check` 没有 MCP 端点，会报错而不是假装成功。`watch` 在 HTTP 后端是有界窗口（`watch <event[,event...]|speed> [秒]`，1–60，默认 10），事件枚举以 `mcp schema watch_events` 为准。
+**两种后端（按 `-r` 前缀自动选）**：`http://` → HTTP API 的 MCP 端点（`POST /v1/mcp`，JSON-RPC，`X-Key` 或 Bearer 鉴权，实现在 `scripts/surge_mcp.py`；**iOS 6.0.0+、Mac 6.11.0+**，需 `http-api-mcp = true`）；裸 `host:port` → Mac Controller 的 CLI 行协议（密码行 + 引号命令，需 `external-controller-access`）。MCP 是无状态 Streamable HTTP：每次 POST 返回**单个 JSON**，没有逐帧流，也不要按 JSON Lines 或 `hasMore` 判断结束。HTTP 后端覆盖：`status`、`summary`、`version`、`mode`、`global-policy`、`policy-group`、`policy detail`、`policy-avoid`（=`policy avoid`）、`rule match|explain`、`rule temp`、`dns lookup|trace`、`flush dns`、`geoip`、`http probe`、`test*`、`diagnostics`、`benchmark`、`profile current|diff|switch|section`、`dump *`、`module list|show|enable|disable`、`feature`、`capture-filter`、`capture-session list|dump|data`（=`capture …`）、`environment`、`set`、`set-log-level`、`log`、`log watch`、`logbook`、`script`、`script-log`、`kill`、`reload`、`restart-engine`、`restart-ponte-server`、`stop`、`switch-profile`、`external-resource`、`proxy-runtime-status`、`security ban`、`watch`、`mcp tools|schema|call`；`plugin`、`vmnet`、`device`、`lsp`、`managed-profile`、`unattended-upgrade`、`profile list|check` 没有 MCP 端点，会报错而不是假装成功。`watch` 在 HTTP 后端是有界窗口（`watch <event[,event...]|speed> [秒]`，1–60，默认 10），事件枚举以 `mcp schema watch_events` 为准。设备级诊断设置（`log-level`、`log-file-size-limit`、`debug-cpu-usage`、`ponte-debug-notification`）只有 MCP 工具 `get_diagnostic_settings` / `set_diagnostic_setting`，用 `mcp call`，没有同名 CLI 命令。
 
 当前实测 **Controller Protocol 46**（Surge 6.100.0 build 4048，core 6.13.0，iOS 27.0.1，2026-12-02 采集）共 **64 个 MCP 工具**；工具名、必填/可选参数见 [mcp-tools.md](references/mcp-tools.md)，官方 CLI 对照见 [cli-commands.md](references/cli-commands.md)。参数会随版本变化，以运行时 `surge-cli mcp tools` / `mcp schema <工具>` 为准，不要按旧表猜。`policy detail` 看单个策略的解析结果；`policy-avoid`（软避让）只是让自动组优先避开，不是排除，所有成员不可用时仍可能选中；`capture-session` 读磁盘上的抓包会话；`module show` 看模块原文与 header。
 
@@ -45,7 +45,7 @@ surge-cli --raw logbook 50 | python3 -c "import json,sys;r=[x for x in json.load
 
 | 任务 | 文档 |
 |---|---|
-| **MCP 工具全量清单（61 个，必填/可选参数 + schema 查询方式）** | [mcp-tools.md](references/mcp-tools.md) |
+| **MCP 工具全量清单（64 个，必填/可选参数 + schema 查询方式）** | [mcp-tools.md](references/mcp-tools.md) |
 | 官方 CLI 与 MCP/本技能命令对照、平台边界、`mcp call` 用法 | [cli-commands.md](references/cli-commands.md) |
 | 命令、响应字段、环境 key-path | [command-reference.md](references/command-reference.md)（官方，只读相关节） |
 | Profile/模块/代理/策略组/DNS/MITM/脚本配置语法 | [manual-index.md](references/manual-index.md) → 官方手册正文 |

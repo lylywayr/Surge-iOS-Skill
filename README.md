@@ -81,6 +81,7 @@ scripts/sync_upstream_zip.sh --apply   # 写入 command-reference.md / plugin-au
 
 ## 更新记录
 
+- 2026-12-02（2.2.2）：重新生成 `references/mcp-tools.md` 到 **64 工具**，补 `get_diagnostic_settings` / `set_diagnostic_setting` / `restart_ponte_server`；修正 `UPSTREAM_VERSION` 为官方 Mac 包 **6.12.0 (12900)**；移除本地遗留的 `UPSTREAM_VERSIONCNmOIG`
 - 2026-12-02（2.2.1）：适配 build 4048 / 协议 46 / 64 工具；`references/diagnostics.md` 补 `rule explain` 字段契约（`steps` 恒空，ASN 只在 `matched-sub-rules`）；正文移除仓库与推送流程等环境内容
 - 2026-11-19（2.2.0）：适配 build 4034 / 协议 45 / 62 工具；补 `rulesets.md`、`plugin-authoring.md`、`sync_upstream_zip.sh`
 - 2026-11-14（2.0.0）：按官方 MCP schema（61 工具）与 CLI 更新；修正旧协议下的 watch/script/profile 语义；新增 `mcp tools|schema|call`、`policy-avoid`、`module show`、`capture-session`、`references/cli-commands.md`

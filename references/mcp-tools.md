@@ -1,6 +1,6 @@
-# Surge MCP 工具清单（Controller Protocol 45 / Surge 6.100.0 build 4034）
+# Surge MCP 工具清单（Controller Protocol 46 / Surge 6.100.0 build 4048）
 
-官方运行时 `tools/list` 快照（iOS 27.0.1，采集于 2026-11-19，Surge iOS 6.0.1）：共 62 个工具。每个工具带 annotations（`readOnlyHint`/`destructiveHint`/`idempotentHint`），客户端可据此决定是否先征求确认。**参数以运行时 schema 为准**，本表只做索引：
+官方运行时 `tools/list` 快照（iOS 27.0.1，采集于 2026-12-02）：共 64 个工具。每个工具带 annotations，客户端可据此判断是否需要确认；**参数以运行时 schema 为准**，本表只做索引。
 
 ```sh
 surge-cli mcp tools                     # 当前实例的完整 tools/list JSON（含 inputSchema）
@@ -18,14 +18,17 @@ Surge 升级后先跑 `mcp tools` 对比，工具名、参数和 enum 都可能�
 | `get_network_summary` | Passive snapshot of the network: interfaces, router, IPv4/IPv6 availability, DNS servers and state, and current warnings. | — | — |
 | `get_environment` | Return the raw runtime environment dictionary: ProxyGroupSelection (select-group choices), AutoPolicyGroupOverride, AvoidedPolicies, ProxyMode (0 direct, 1 global prox… | — | — |
 | `run_diagnostics` | Run Surge's network self-check (interfaces, router, DNS, proxy connectivity) and return its report. | — | — |
+| `get_diagnostic_settings` | Return the diagnostic settings of this device: log-level, log-file-size-limit (MB, 0 for the default), debug-cpu-usage and ponte-debug-notification. | — | — |
+| `set_diagnostic_setting` | Change one diagnostic setting of this device. | `name`, `value` | — |
 | `run_benchmark` | rule-matching measures the average time to match a request against the active rules. | `benchmark` | `size_mib` |
 | `restart_engine` | Restart the proxy engine. | — | — |
+| `restart_ponte_server` | Restart this device's Ponte server: its channels are set up again, and connections to it from other devices are dropped. | — | — |
 | `stop_surge` | Stop Surge. | — | — |
 | `set_outbound_mode` | Change the outbound mode: rule (route by rules), direct (everything direct), or proxy (everything through the global policy). | `mode` | — |
 | `set_global_policy` | Change the policy used in global proxy mode. | `policy` | — |
 | `set_feature` | Turn a feature on or off. | `feature`, `enabled` | — |
 | `set_environment` | Assign runtime environment key paths, as shown by get_environment. | `values` | — |
-| `set_log_level` | Change the runtime log level until the next reload. | `level` | — |
+| `set_log_level` | Change the log level of this device. | `level` | — |
 
 ## 策略
 
@@ -130,6 +133,7 @@ Surge 升级后先跑 `mcp tools` 对比，工具名、参数和 enum 都可能�
 
 - `surge-cli` 是命令映射客户端，不是官方 CLI。官方与 MCP 的一一对应关系见 [cli-commands.md](cli-commands.md)。
 - 任何工具都可用 `mcp call` 直接调用；映射没有覆盖的参数用它，不要改脚本硬编码。
+- `get_diagnostic_settings` / `set_diagnostic_setting` 没有官方 CLI 对应命令，也不在本技能映射内，直接用 `mcp call`。
 - 结果若为 `isError`，MCP 后端抛错；服务端的 `structuredContent` 优先于文本内容。
 
 minis_url: minis://skills/surge-ios/references/mcp-tools.md

@@ -50,6 +50,7 @@
 | `dump traffic-stat-breakdown` | `dump_runtime_data` | `dump traffic-stat-breakdown` |
 | `dump traffic-stat-records` / `-hourly` / `dns-lookup-times` / `policy-usage` / `rule-usage` / `performance` | `dump_runtime_data` | `dump …` |
 | `environment` / `set` / `set-log-level` | `get_environment` / `set_environment` / `set_log_level` | 同名 |
+| （无官方 CLI 命令） | `get_diagnostic_settings` / `set_diagnostic_setting` | 用 `mcp call`；设备级 log-level、log-file-size-limit、debug-cpu-usage、ponte-debug-notification |
 | `log` / `log watch` | `get_logs` / `watch_events`（`events=["log"]`） | `log [file\|memory]` / `log watch` |
 | `logbook` | `get_logbook` | 同名 |
 | `watch <event>` / `watch speed` | `watch_events` | `watch <event[,event...]\|speed> [1-60s]` |
