@@ -31,29 +31,6 @@ MCP **没有** `plugin`、`vmnet`、`device`、`reconnect-device`、`lsp`、`man
 - 例：按 Wi-Fi 分流不是单独的「SSID 规则」，而是 `SUBNET`：`SUBNET,SSID:Xiaomi_619F,DIRECT`；与目的地址组合时放进逻辑规则 `AND,((SUBNET,SSID:Xiaomi_619F),(IP-CIDR,192.168.31.0/24)),DIRECT`，`SSID` 支持 `*`/`?` 通配，大小写敏感。
 - 同一套 subnet 表达式还用于 `[SSID Setting]` 段和 Subnet 策略组（`features/subnet-settings.md`、`policy-groups/subnet.md`）。
 
-## 改动同步到 GitHub
-
-两类产物，**两个不同仓库，不要混**：
-
-| 内容 | 仓库 |
-| --- | --- |
-| 本 skill 自身（`SKILL.md`、`references/`、`scripts/`） | **`lylywayr/surge-ios-skill`**（独立仓库，唯一存放处） |
-| Profile 规则/策略组、清单、模块、采集脚本 | `lylywayr/NetWork-Module` |
-
-- 凭据：环境变量 `GH_TOKEN`（GitHub PAT），不在聊天、文件或命令回显里出现。
-- **skill 不进 `NetWork-Module`**：该仓库下不得出现 `Skills/` 或 `Surge/Skills/` 目录；发现就删除，并把内容回写到独立仓库。
-- 本 skill 源在 `/var/minis/skills/surge-ios/`，改完推独立仓库 `surge-ios-skill` 的 `main`；仓库侧改动也要回写本地 skill，两边始终一致。
-- 常规路径：`git pull --no-rebase --no-edit` → `git add -A` → `git commit -m "<feat|fix|chore>(<范围>): <说明>"` → `git push`。仓库曾配过 rebase，`pull` 用 `--no-rebase`。
-- 推送被拒先合并再推；连续失败如实报告，不反复重试。
-- 涉及凭据的文件（Profile、订阅地址、节点密码）不进仓库。
-
-## 强制约束：Surge 操作以本 skill 为准
-
-1. **先读本 skill**：命令、字段、行为以 `SKILL.md` + `references/` 为准，不以记忆或猜测替代。
-2. **允许自写辅助脚本**（批量探测、解析、对比），但取值字段、命令语义、错误判定必须遵循 skill 写明的契约。自写解析不得绕过 skill 定义的字段——例如 `rule explain` 的结论取 `rule-policy`/`final`/`matched-sub-rules`，**不是 `steps`**。
-3. **skill 更新后相关脚本必须同步更新**：本 skill 或 `scripts/surge_cli.py`、`surge_mcp.py` 的映射/字段发生变化时，同一轮内把依赖它的自写脚本一并改完并验证，不留旧解析逻辑在跑。
-4. 自写脚本放 `/var/minis/workspace/` 或 `/tmp`，不进 skill 目录；确实通用且稳定的，先补失败测试再加入 `scripts/`。
-
 ## 先看状态
 
 依赖 Surge 联网的任务先 `surge-cli --raw status`；意外 EOF 或超时后重查。`status`/`environment` 没有暂停字段，Controller 能响应也不代表引擎在处理流量。是否暂停看 `logbook` 中最新一条 `type=network-switching` 记录：subtitle 含 `Surge iOS is now suspended`（如 "The network is managed by Surge Gateway"）即为自动暂停，切到其他网络后的记录则表示已恢复：
