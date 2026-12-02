@@ -17,6 +17,7 @@ surge-cli [--remote host:port] [--password-stdin] [--raw] <command> [args...]
 
 - Default `http://127.0.0.1:6171` (HTTP API / MCP). `-r 127.0.0.1:6170` uses the Mac Controller line protocol; `--remote` works for other instances too.
 - MCP: iOS 6.0.0+ / Mac 6.11.0+, requires `http-api-mcp = true`; stateless Streamable HTTP, every POST returns one JSON body.
+- On the HTTP/MCP backend, `tools/call` returns `content` text plus optional `structuredContent`; `isError` marks a failed tool call and a result is capped at about 256 KiB (a large dump may be truncated into invalid JSON). There is no `hasMore` stream — `watch` is a bounded 1–60 s window. Use `mcp schema <tool>` for the authoritative parameters.
 - Password from `--password-stdin` or `SURGE_CLI_PASSWORD`; never in argv.
 - Prefer `--raw` for exact JSON; human formatting exists only for common commands. The HTTP/MCP backend has a fixed route table, so unsupported commands fail explicitly instead of being passed through.
 - `mcp tools`, `mcp schema <tool>` and `mcp call <tool> <args.json|->` expose the exact official tool schema and any parameter the CLI mapping lacks.
@@ -30,9 +31,7 @@ Responses are JSON and usually include:
 - `result`: success text
 - `error`: error text
 - payload fields (for example `requests`, `environment`)
-- `hasMore` for streaming commands on the Mac line protocol (`true` means more chunks follow)
-
-On the HTTP/MCP backend, `tools/call` returns `content` text plus optional `structuredContent`; `isError` marks a failed tool call and a result is capped at about 256 KiB (a large dump may be truncated into invalid JSON). There is no `hasMore` stream — `watch` is a bounded 1–60 s window. Use `mcp schema <tool>` for the authoritative parameters.
+- `hasMore` for streaming commands (`true` means more chunks follow)
 
 ## 2. Full Command Catalog
 
@@ -47,11 +46,13 @@ own rows.
 | `version` | none | show app, Core, protocol, OS, and device versions | see 3.14 |
 | `mode` | `[get \| set <rule\|direct\|proxy>]` | get or change outbound mode | direct mode name is `direct` |
 | `global-policy` | `[get \| set <policy>]` | get or change the global proxy policy | |
-| `policy-group` | `list \| get <group> \| set <group> <policy\|auto>` | inspect and select policy groups | `auto` clears an automatic-group override |
+| `policy-group` | `list \| get <group> \| set <group> <policy\|auto>` | inspect and select policy groups | `auto` clears an automatic-group override; automatic groups list their `avoided` options (protocol ≥40) |
+| `policy-avoid` | `list \| add <policy> \| remove <policy> \| clear` | temporarily keep a policy out of automatic group decisions | protocol ≥40; url-test/fallback/load-balance/smart use an avoided policy only when no other member is usable; select/subnet groups, overrides and direct references ignore it; cleared when Surge restarts |
 | `profile` | `list \| current \| diff \| check <name> \| switch <name> \| section <list \| get <name> \| set <name> <file\|-> [revision]>` | inspect, compare, validate, and switch profiles; read and replace one profile section | `list`/`check` are macOS only; `section` needs protocol ≥31, see 3.7.1 |
-| `module` | `list \| enable <name...> \| disable <name...>` | inspect and change module state | changes schedule a profile reload |
+| `module` | `list \| show <name> \| enable <name...> \| disable <name...>` | inspect module details and text; change module state | changes schedule a profile reload |
 | `feature` | `list \| get <name> \| set <name> <on\|off>` | inspect and change runtime features | see 3.14 |
 | `capture-filter` | `list \| get <in-memory\|on-disk> \| set <in-memory\|on-disk> <option>=<value>...` | inspect and change which requests are recorded | protocol ≥36, see 3.14.1 |
+| `capture-session` | `list [include-size] \| dump <session> [offset=N] [limit=N] [filter=TEXT] \| data <session> <key> <request\|response> [offset=N] [length=N]` | read HTTP capture sessions saved to disk and their bodies | protocol ≥37; full capture workflow in 3.14.2 |
 | `device` | `list \| show <identifier\|mac>` | inspect gateway-mode devices | macOS only |
 | `log` | `[file\|memory] [line-count]` or `watch` | show retained logs or continuously follow new logs | defaults to `file 100`; maximum 10000, see 3.16 |
 | `watch` | `[event ...]` | subscribe to events; without args unsubscribes | `watch request` is common |
@@ -65,7 +66,7 @@ own rows.
 | `test-group` | `<group-name>` | retest a policy group immediately | |
 | `test-all-policies` | none | retest all policies | |
 | `test-policy` | `<policy...>` | test one or more policies | |
-| `test-policy-udp` | `<policy...>` | UDP policy test | Requires Internet egress: a peer-to-peer Tailscale/WireGuard policy (`Test Capability: rtt-only`) returns a not-applicable error; use `test-policy` for its RTT probe |
+| `test-policy-udp` | `<policy...>` | UDP policy test | Requires Internet egress: a peer-to-peer Tailscale/WireGuard policy (`Test Capability: rtt-only`) returns a not-applicable error (also with a `test-url`, which only changes the TCP test; check `Internet Egress: No`); use `test-policy` for its RTT probe |
 | `test-policy-external-ip` | `<policy>` | probe external IP via a policy | STUN-based |
 | `test-policy-nat-type` | `<policy>` | probe NAT type via a policy | STUN-based |
 | `test-policy-bandwidth` | `<download\|upload> <policy>` | run bandwidth diagnostics via a policy | streaming output |
@@ -79,6 +80,7 @@ own rows.
 | `flush` | `<type>` | flush data | currently only `dns` |
 | `reload` | none | reload main profile, applying only the changed sections | falls back to a full engine restart automatically when a change requires one |
 | `restart-engine` | none | completely restart the engine and reload the profile from scratch | closes all connections, clears all caches and temporary rules |
+| `restart-ponte-server` | none | restart this device's Ponte server | its channels are set up again and other devices' connections to it drop; errors when Ponte isn't enabled; protocol ≥42 |
 | `show-policy` | `<policy-name>` | show policy details | |
 | `retrieve-data` | `<record-id> <request\|response> [replica-dir]` | fetch captured request/response body | data-channel command |
 | `test-network` | none | network delay test | returns `time` |
@@ -155,11 +157,17 @@ print it, but `policy-group list` and `dump policy-group-sub-policies` show it
 in square brackets for proxies that are members of a policy group.
 
 The common response includes traffic and speed, UDP relay support, test
-capability, runtime details, and recent connection errors. WireGuard adds the
+capability, Internet egress (`No` for a Tailscale policy without Exit Node or a
+WireGuard policy without DNS, even when it sets `test-url`: STUN, NAT type,
+UDP and bandwidth tests can't work through it), runtime details, and recent
+connection errors. WireGuard adds the
 effective underlying policy, active TCP/UDP connection counts, and each peer's
 handshake state. Tailscale adds session and error state, local addresses, Exit
 Node selection, DERP connections and reachability, peer paths, and MagicDNS or
-other runtime peer details when available.
+other runtime peer details when available. Its `dns` part lists the default
+resolvers and their source, and `splitRoutes`: the control plane's Split DNS
+routes (domain suffix -> resolvers), used for those domains even when no
+default resolver is configured.
 
 For a Tailscale or WireGuard connection, routing, relay, Exit Node, or handshake
 problem, collect this command before broad log searches.
@@ -185,6 +193,8 @@ Supported `type` values:
 - `policy-usage` (each proxy's recent use score by line hash; it decays to zero ten minutes after last use; protocol ≥29)
 - `traffic-stat` (optional second arg: `prefix`)
 - `traffic-stat-host`
+- `traffic-stat-breakdown <primary> <secondary>` (today, this month and last month by one dimension, then another; each of `host`, `policy`, `interface`, `process`, `device`, and the two must differ. `policy host` ranks each policy's hosts, `host policy` shows which policies each host used. `process` and `device` split the client that made the request: a local process path, or another device's MAC address. Protocol ≥38)
+- `traffic-stat-records <today|this-month|last-month>` (the persistent records of one period merged by host, policy and interface: `[{host, policy, interface, requestCount, up, down}]`, largest first. The only traffic-stat view with request counts. Protocol ≥39)
 - `traffic-stat-hourly` (today's traffic per local hour, `total` and `DIRECT`, protocol ≥28; `policy` maps each policy that carried traffic today to its hours, protocol ≥29)
 - `temp-rule`
 - `summary`
@@ -380,6 +390,26 @@ policy-group resolution: every group hop with its decision reason, the current
 smart group pick, the underlying proxy chain, and the evaluation notes — use it
 to answer "why did this request go through that policy".
 
+Both also return `rule-source` and `matched-sub-rules` (controller protocol
+41+):
+
+- `rule-source`: `{"type": "profile", "file": "Main.conf", "line": 88}`,
+  `{"type": "module", "module": "Name", "line": 12}` (line within the module),
+  or `{"type": "runtime"}` for temporary and built-in rules; `null` when no rule
+  matched (outbound mode, override, special hostname).
+- `matched-sub-rules`: for a `RULE-SET` or `DOMAIN-SET` match, the entry that
+  matched and the set holding it, innermost set first, for example
+  `[{"rule": "DOMAIN-SUFFIX,example.com", "rule-set": "https://example.com/China.list"}]`.
+  Domain-set entries appear as written (`.example.com`); an external rule set's
+  IP index reports `IP-CIDR`/`IP-CIDR6` with the matched `address`, and its ASN
+  index `IP-ASN,<n>`. Entries from a logical-rule branch that did not match are
+  not included. Rule sets are compiled when loaded, so there are no line
+  numbers inside a set.
+
+To answer "is this domain covered by a rule set, and which one", run
+`rule match` instead of downloading and grepping rule-set files: the answer is
+the first matching rule in order, which is what actually decides routing.
+
 A bare hostname defaults to TCP port 443; an HTTP(S) URL supplies URL, HTTP
 Host, SNI, protocol, and port. `key=value` options override individual
 descriptor fields: `hostname`, `dest-port` (alias `port`), `process-path`,
@@ -411,7 +441,7 @@ additionally includes the resolver trace log. `interface=<bsd-name>` forces the
 lookup through one network interface and fails when it is unavailable.
 
 `geoip` looks up an IP address in the local GeoIP and ASN databases — the same
-data `GEOIP` and `IP-ASN` rules match against — and reports the country code,
+data `GEOIP` and `IP-ASN` rules match against — and reports the region code,
 ASN, AS organization, and both database dates. Fields are `null` when the
 address is not present in a database.
 
@@ -487,6 +517,11 @@ surge-cli policy-group get "Proxy"
 surge-cli policy-group set "Proxy" "Hong Kong"
 surge-cli policy-group set "Automatic" auto
 
+surge-cli policy-avoid list
+surge-cli policy-avoid add "HK 01"     # passes the latency test but performs poorly
+surge-cli policy-avoid remove "HK 01"
+surge-cli policy-avoid clear
+
 surge-cli profile list
 surge-cli profile current
 surge-cli profile diff
@@ -494,6 +529,7 @@ surge-cli profile check "Default.conf"
 surge-cli profile switch "Default.conf"
 
 surge-cli module list
+surge-cli module show "Module A"
 surge-cli module enable "Module A" "Module B"
 surge-cli module disable "Module A"
 
@@ -556,6 +592,85 @@ Raw JSON (`--raw`): `list` returns `{"active": "<scope>", "filters": {"in-memory
 `get` and `set` return `{"scope", "active": bool, "filter": {...}}`. A filter is
 `{httpOnly, hideCrashReporterRequests, hideAppleRequests, hideUDP, type, keywords, disabledKeywords}`.
 Prefer this command over `set InMemoryCaptureFilter...` / `set OnDiskCaptureFilter...`.
+
+### 3.14.2 HTTP capture workflow and `capture-session` (controller protocol ≥37)
+
+`dump recent` keeps only the latest requests. An HTTP capture session saves
+every request it records, with headers and bodies, to disk; `capture-session`
+reads those sessions, locally or on Surge iOS through `--remote`. Run a
+session end to end like this:
+
+```bash
+# 1. Optional: narrow what is recorded (3.14.1)
+surge-cli capture-filter set on-disk http-only=on type=with-keywords keywords=example.com
+# 2. Limits, then start. Defaults are 180 s / 100 requests / 50 MB; 0 = none.
+#    Setting limits and Replica=1 in one call starts the session with them.
+surge-cli set ReplicaSessionParameters.timeLimit=1800 ReplicaSessionParameters.requestCountLimit=0 Replica=1
+# 3. Let the user exercise the app; confirm recording
+surge-cli capture-session list                 # newest first; the new one is active
+# 4. Stop (or let a limit end it; feature get capture shows the state)
+surge-cli feature set capture off
+# 5. Read the results
+surge-cli --raw capture-session list
+surge-cli --raw capture-session dump 2026-11-03-102105 limit=100
+surge-cli --raw capture-session dump 2026-11-03-102105 filter=api.example.com
+surge-cli --raw capture-session data 2026-11-03-102105 '<key>' response
+```
+
+Before starting, tell the user:
+
+- Turning capture on or off closes all existing connections.
+- While capturing, hostnames in the capture MITM override list (by default
+  everything except Apple, iCloud, App Store CDN, Facebook, Instagram,
+  Twitter, Dropbox, and bare IPs) are decrypted even if MITM is off. That needs
+  a CA certificate in the profile that the device trusts; pinned apps fail.
+  `ReplicaSessionParameters.mitmOverride=0` limits decryption to the profile's
+  `[MITM]` hostnames.
+- Changing `ReplicaSessionParameters.*` during a session ends it
+  (`endReason: replaced`) and starts a new one. Set limits first.
+- Limits persist in the environment (4.4) and are the app's own settings;
+  restore them afterwards if the user did not ask to keep them.
+
+Reading results:
+
+- Address a session by `name` and a request by `key`, both from the previous
+  step's output. Request ids repeat within a session (they restart with the
+  engine), so never address saved requests by id. Quote both: they contain
+  spaces.
+- `list` reports `requestCount` and `active` (capture is writing to it now).
+  Sessions started by HTTP capture in protocol ≥37 also carry `source`,
+  `startDate`, `endDate`, `endReason` (`stopped | replaced | time-limit |
+  size-limit | request-count-limit`; absent if the engine stopped mid-session),
+  `limits` (`{time, size, requestCount}`, 0 = none) and `filter` (the on-disk
+  filter when the session started, as in 3.14.1). `include-size` adds `size`
+  but reads every file; skip it unless size matters. Rules with
+  `always-capture=<session-name>` write to sessions of that name, which have
+  none of the start/end fields.
+- `dump` returns `{session, active, total, offset, returned, requests,
+  matched?}`, records in save order using the `dump recent` record format plus
+  `key`. `limit` defaults to 100 (max 500). `filter` is a case-insensitive
+  substring of URL, host, address, policy, rule, process, device, status, or
+  method; with it, `matched` counts the hits and `offset` pages within them.
+  Page until `offset + returned` reaches `total` (or `matched`).
+- `data` reads up to `length` bytes (default 524288, max 1048576) from
+  `offset`. The CLI prints text; with `--raw` the payload is `{session, key,
+  type, length, offset, truncated, data}` with `data` in base64. When
+  `truncated` is true, repeat with `offset` advanced by the bytes received.
+- Bodies are stored as transferred. If `responseHeader` (or `requestHeader`)
+  has `Content-Encoding: gzip|br|deflate`, decode after base64, e.g.
+  `... | jq -r .data | base64 -d | gunzip`. An error means no body was saved
+  (none sent, or the HTTPS traffic was not decrypted).
+- A response that ended with a trailer section (gRPC status, for example)
+  carries it in `responseTrailer` (protocol ≥43).
+- Prefer this over `retrieve-data`, which streams over a raw data channel the
+  CLI does not render and can only find saved requests given an absolute
+  directory path.
+
+MCP equivalents: `set_capture_filter`, `set_environment`, `set_feature`,
+`list_capture_sessions`, `list_capture_session_requests`,
+`get_capture_session_body`. HTTP API: `/v1/capture/filters`,
+`/v1/features/capture`, `/v1/capture/sessions[/requests|/data]`; it has no
+endpoint for the limits.
 
 ### 3.15 First-line network diagnostics: `dump summary`
 
@@ -682,6 +797,7 @@ surge-cli set RewriteEnabled=0 ScriptingEnabled=1
 |---|---|---|---|
 | `ProxyGroupSelection` | `dict<string,string>` | current selection for select groups | `ProxyGroupSelection.<group>=<policy>` |
 | `AutoPolicyGroupOverride` | `dict<string,string\|nil>` | override selection for auto groups | `AutoPolicyGroupOverride.<group>=<policy-or-<nil>>` |
+| `AvoidedPolicies` | `array<string>` | policies automatic groups avoid | `set` cannot write an array (a string clears the list); use `policy-avoid` |
 | `ProxyMode` | `int` | outbound mode: `0=Direct` `1=Global Proxy` `2=Rule` | `ProxyMode=2` |
 | `AllProxyModePolicyNameKey` | `string` | policy name used in global proxy mode | `AllProxyModePolicyNameKey=ProxyA` |
 | `MitMEnabled` | `bool` | MITM switch | `MitMEnabled=1` |
@@ -710,8 +826,12 @@ surge-cli set RewriteEnabled=0 ScriptingEnabled=1
 Example (scalar updates are straightforward):
 
 ```bash
-surge-cli set Replica=1 ReplicaSessionParameters.requestCountLimit=200
+surge-cli set ReplicaSessionParameters.requestCountLimit=200 Replica=1
 ```
+
+Before Surge iOS 6.0.0 / Mac 6.11.0, a nested key path such as
+`ReplicaSessionParameters.timeLimit` was silently dropped until the app had
+saved capture settings once. See 3.14.2 for the full capture workflow.
 
 ### 4.5 `InMemoryCaptureFilter` / `OnDiskCaptureFilter` fields
 
