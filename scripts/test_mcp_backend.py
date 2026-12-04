@@ -178,6 +178,31 @@ class MappingTests(unittest.TestCase):
         value = {'active': 'in-memory', 'filters': {'on-disk': {'httpOnly': True}}}
         self.assertEqual(adapt(value, None), {'scope': 'on-disk', 'active': False, 'filter': {'httpOnly': True}})
 
+    def test_diagnostic_setting_list(self):
+        tool, args, _ = mcp.route(['diagnostic-setting', 'list'])
+        self.assertEqual((tool, args), ('get_diagnostic_settings', {}))
+
+    def test_diagnostic_setting_set_types(self):
+        self.assertEqual(mcp.route(['diagnostic-setting', 'set', 'log-level', 'verbose'])[:2],
+                         ('set_diagnostic_setting', {'name': 'log-level', 'value': 'verbose'}))
+        self.assertEqual(mcp.route(['diagnostic-setting', 'set', 'log-file-size-limit', '64'])[:2],
+                         ('set_diagnostic_setting', {'name': 'log-file-size-limit', 'value': 64}))
+        self.assertEqual(mcp.route(['diagnostic-setting', 'set', 'debug-cpu-usage', 'on'])[:2],
+                         ('set_diagnostic_setting', {'name': 'debug-cpu-usage', 'value': 'on'}))
+
+    def test_diagnostic_setting_rejects_bad_input(self):
+        for argv in (['diagnostic-setting', 'set', 'log-level', 'loud'],
+                     ['diagnostic-setting', 'set', 'nope', '1'],
+                     ['diagnostic-setting', 'set', 'log-file-size-limit', '-5'],
+                     ['diagnostic-setting', 'get']):
+            with self.assertRaises(mcp.BackendError):
+                mcp.route(argv)
+
+    def test_diagnostic_setting_get_filters_one(self):
+        _, _, adapt = mcp.route(['diagnostic-setting', 'get', 'log-level'])
+        out = adapt({'settings': {'log-level': 'notify', 'debug-cpu-usage': False}}, None)
+        self.assertEqual(out, {'setting': 'log-level', 'value': 'notify'})
+
 
 if __name__ == '__main__':
     unittest.main()

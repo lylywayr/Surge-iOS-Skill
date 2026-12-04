@@ -1,6 +1,6 @@
 ---
 name: surge-ios
-version: 2.2.2
+version: 2.3.0
 description: 通过 Surge HTTP API/MCP 或 Mac Controller 检查和控制 Surge（iOS/Mac），覆盖策略与节点、规则、DNS、模块、脚本、抓包与代理诊断。涉及 Surge 专有命令、配置或 MCP 工具时使用。
 ---
 
@@ -14,7 +14,7 @@ description: 通过 Surge HTTP API/MCP 或 Mac Controller 检查和控制 Surge�
 
 **两种后端（按 `-r` 前缀自动选）**：`http://` → HTTP API 的 MCP 端点（`POST /v1/mcp`，JSON-RPC，`X-Key` 或 Bearer 鉴权，实现在 `scripts/surge_mcp.py`；**iOS 6.0.0+、Mac 6.11.0+**，需 `http-api-mcp = true`）；裸 `host:port` → Mac Controller 的 CLI 行协议（密码行 + 引号命令，需 `external-controller-access`）。MCP 是无状态 Streamable HTTP：每次 POST 返回**单个 JSON**，没有逐帧流，也不要按 JSON Lines 或 `hasMore` 判断结束。HTTP 后端覆盖：`status`、`summary`、`version`、`mode`、`global-policy`、`policy-group`、`policy detail`、`policy-avoid`（=`policy avoid`）、`rule match|explain`、`rule temp`、`dns lookup|trace`、`flush dns`、`geoip`、`http probe`、`test*`、`diagnostics`、`benchmark`、`profile current|diff|switch|section`、`dump *`、`module list|show|enable|disable`、`feature`、`capture-filter`、`capture-session list|dump|data`（=`capture …`）、`environment`、`set`、`set-log-level`、`log`、`log watch`、`logbook`、`script`、`script-log`、`kill`、`reload`、`restart-engine`、`restart-ponte-server`、`stop`、`switch-profile`、`external-resource`、`proxy-runtime-status`、`security ban`、`watch`、`mcp tools|schema|call`；`plugin`、`vmnet`、`device`、`lsp`、`managed-profile`、`unattended-upgrade`、`profile list|check` 没有 MCP 端点，会报错而不是假装成功。`watch` 在 HTTP 后端是有界窗口（`watch <event[,event...]|speed> [秒]`，1–60，默认 10），事件枚举以 `mcp schema watch_events` 为准。设备级诊断设置（`log-level`、`log-file-size-limit`、`debug-cpu-usage`、`ponte-debug-notification`）只有 MCP 工具 `get_diagnostic_settings` / `set_diagnostic_setting`，用 `mcp call`，没有同名 CLI 命令。
 
-当前实测 **Controller Protocol 46**（Surge 6.100.0 build 4048，core 6.13.0，iOS 27.0.1，2026-12-02 采集）共 **64 个 MCP 工具**；工具名、必填/可选参数见 [mcp-tools.md](references/mcp-tools.md)，官方 CLI 对照见 [cli-commands.md](references/cli-commands.md)。参数会随版本变化，以运行时 `surge-cli mcp tools` / `mcp schema <工具>` 为准，不要按旧表猜。`policy detail` 看单个策略的解析结果；`policy-avoid`（软避让）只是让自动组优先避开，不是排除，所有成员不可用时仍可能选中；`capture-session` 读磁盘上的抓包会话；`module show` 看模块原文与 header。
+当前实测 **Controller Protocol 46**（Surge 6.100.0 build 4048，core 6.13.0，iOS 27.0.1，2026-12-04 采集）共 **64 个 MCP 工具**；工具名、必填/可选参数见 [mcp-tools.md](references/mcp-tools.md)，官方 CLI 对照见 [cli-commands.md](references/cli-commands.md)，6.13 新配置项见 [surge-613.md](references/surge-613.md)。参数会随版本变化，以运行时 `surge-cli mcp tools` / `mcp schema <工具>` 为准，不要按旧表猜。`policy detail` 看单个策略的解析结果；`policy-avoid`（软避让）只是让自动组优先避开，不是排除，所有成员不可用时仍可能选中；`capture-session` 读磁盘上的抓包会话；`module show` 看模块原文与 header；`diagnostic-setting` 管设备级日志等级与调试开关（不再写进 profile）。
 
 MCP **没有** `plugin`、`vmnet`、`device`、`reconnect-device`、`lsp`、`managed-profile`、`unattended-upgrade`、`profile list|check` 端点；官方 CLI 在 Mac 上支持其中一些，不代表 `/v1/mcp` 也有。命令缺失或异常时先 `surge-cli --raw version`、`mcp tools` 核对，再查命令参考，不凭协议号推断。`restart-engine` 与 `reload` 不同，见变更规则。
 
@@ -53,15 +53,16 @@ surge-cli --raw logbook 50 | python3 -c "import json,sys;r=[x for x in json.load
 | **Surge 支持不支持某个规则/参数（能力边界）** | 官方手册索引 <https://manual.nssurge.com/llms.txt>，按 `rules/*.md`、`profile/*.md` 读正文 |
 | 路由解释、临时规则、DNS、实时日志、抓包、性能、Tailscale/WireGuard、未配置节点测试 | [diagnostics.md](references/diagnostics.md) |
 | 插件编写（官方，macOS 专用；iSH 里没有 `plugin` 端点，只作阅读） | [plugin-authoring.md](references/plugin-authoring.md) |
+| **6.13 新配置项**（`client-fingerprint`、`ech-config`、REALITY ML-DSA-65、Tailscale `listen-port`/`magic-dns-short-name`、WireGuard `private-key-keystore-name`、ECDSA CA、设备级诊断设置） | [surge-613.md](references/surge-613.md) |
 
 不照搬其他代理客户端的语法；不确定时查官方正文，不猜字段或命令。
 
 ## 变更规则
 
 - 改动前确认目标存在，只做最小授权变更，改后重读相关状态。
-- **不追加 reload**：运行时操作（`set`、`set-log-level`、`feature set`、模式/策略选择、临时规则、DNS flush）即时生效；模块启停、Profile 切换自己会安排加载。直接改配置文件（含 `#!include` 的 .dconf）后 Surge 会检测到变化并自动重载（iPhone 实测约 2 秒，日志里会出现 `iCloud profile content changed` → `Reload profile`），不要再手动 reload；`profile section set` 也会自己 reload。Mac 端靠 iCloud 同步，可能延迟几十秒，急用时可以在 Mac 本机写入。`reload` 不是清理手段，会恢复配置中的日志等级等运行时状态。
+- **不追加 reload**：运行时操作（`set`、`set-log-level`、`feature set`、模式/策略选择、临时规则、DNS flush）即时生效；模块启停、Profile 切换自己会安排加载。直接改配置文件（含 `#!include` 的 .dconf）后 Surge 会检测到变化并自动重载（iPhone 实测约 2 秒，日志里会出现 `iCloud profile content changed` → `Reload profile`），不要再手动 reload；`profile section set` 也会自己 reload。Mac 端靠 iCloud 同步，可能延迟几十秒，急用时可以在 Mac 本机写入。- `reload` 不是清理手段；6.9 起它按差异应用，只在不必要时才断开连接。`restart-engine` 才是完整重启。
 - `restart-engine` 关闭连接并清空缓存和临时规则，`stop` 关闭 Surge：都须用户明确要求。
-- 临时 verbose：变更完成后再设，结束或失败时恢复**原**等级，期间不要 reload 或切模块。
+- 临时 verbose：变更完成后再设，结束或失败时恢复**原**等级，期间不要 reload 或切模块。**6.13 起日志等级是设备级诊断设置，不再是 profile key**：`loglevel`、`log-file-size-limit`、`debug-cpu-usage`、`debug-memory-usage` 写在 profile 里会被忽略并在下次保存时删除；用 `diagnostic-setting set log-level <级别>`（或 MCP `set_diagnostic_setting`、`POST /v1/diagnostic-settings`）。`set-log-level` 仍可用，且 protocol 46 起跨重启保留、非法级别直接报错。
 - 临时规则：只删本次添加的；`rule temp flush` 会清掉用户已有的，不用于清理。
 - `<nil>` 赋值要加引号：`surge-cli --raw set 'AutoPolicyGroupOverride.Streaming=<nil>'`。
 
@@ -85,6 +86,7 @@ surge-cli --raw logbook 50 | python3 -c "import json,sys;r=[x for x in json.load
 - `scripts/sync_upstream_zip.sh` —— 下载该 zip、解出官方技能、与本地 diff；加 `--apply` 才写入 `references/command-reference.md`（只把 §1.1 换成 Minis 说明，§1.2 的 MCP 传输说明也放在 §1.1 里，避免被覆盖）和 `references/plugin-authoring.md`，并更新 `references/UPSTREAM_VERSION`。已下载的 zip 会复用。
 - `scripts/sync_upstream.sh <host> [--apply]` —— 有 Mac 时走 SSH 的旧路径，作用相同。
 - 官方 `SKILL.md` 永不自动覆盖：它是给 Mac + 官方 `surge-cli` 二进制写的（`/Applications` 路径、`--remote`、`plugin`/`vmnet`/`device`、流式 `hasMore`），照抄会引用 iSH 里不存在的命令。读 `/tmp/surge-upstream-zip/Surge.app/Contents/Resources/Skills/surge/SKILL.md`，只把新增的工作流合并进本文件。
+- 想跟内测包（例如 6.13.0）而不是稳定版：`SURGE_SKILL_ZIP_URL=<appcast 里的 zip 地址> scripts/sync_upstream_zip.sh`，从 `https://nssurge.com/mac/latest/appcast-signed-beta.xml` 取 `<enclosure url>`。缓存按 URL 里的文件名区分，不会复用旧包。
 
 只更新运行时事实（不需要官方包）：
 1. `surge-cli --raw version` 记录 Surge build 与 Controller Protocol。

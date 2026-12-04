@@ -619,6 +619,34 @@ def route(argv: list[str]):
     if cmd == "set-log-level" and len(a) >= 2:
         return "set_log_level", {"level": a[1]}, None
 
+    if cmd == "diagnostic-setting":
+        sub = a[1] if len(a) >= 2 else ""
+        if sub == "list":
+            return "get_diagnostic_settings", {}, None
+        if sub == "get" and len(a) == 3:
+            def pick(value, _controller):
+                settings = value.get("settings") if isinstance(value, dict) else None
+                if isinstance(settings, dict) and a[2] in settings:
+                    return {"setting": a[2], "value": settings[a[2]]}
+                return value
+            return "get_diagnostic_settings", {}, pick
+        if sub == "set" and len(a) == 4:
+            name, value = a[2], a[3]
+            allowed = {"log-level", "log-file-size-limit", "debug-cpu-usage", "ponte-debug-notification"}
+            if name not in allowed:
+                raise BackendError("Unknown diagnostic setting; expected " + ", ".join(sorted(allowed)))
+            if name == "log-level" and value not in ("warning", "notify", "info", "verbose", "trace"):
+                raise BackendError("log-level must be warning, notify, info, verbose or trace")
+            if name == "log-file-size-limit":
+                num = _int(value)
+                if num is None or num < 0:
+                    raise BackendError("log-file-size-limit takes a non-negative size in MB (0 = default)")
+                value = num
+            if name in ("debug-cpu-usage", "ponte-debug-notification"):
+                value = "on" if _off(value) else "off"
+            return "set_diagnostic_setting", {"name": name, "value": value}, None
+        raise BackendError("Usage: diagnostic-setting list | get <name> | set <name> <value>")
+
     if cmd == "logbook":
         args = {}
         if len(a) >= 2 and _int(a[1]):
@@ -711,7 +739,7 @@ def route(argv: list[str]):
         "Available on this backend: status, summary, version, mode, global-policy, "
         "policy-group, rule match/explain, rule temp, dns lookup/trace, flush dns, geoip, "
         "http probe, test-*, diagnostics, benchmark, profile current/switch/section, dump, "
-        "module, feature, capture-filter, environment, set, set-log-level, log, logbook, "
+        "module, feature, capture-filter, environment, set, set-log-level, diagnostic-setting, log, logbook, "
         "script, script-log, kill, reload, restart-engine, restart-ponte-server, stop, switch-profile, "
         "external-resource, proxy-runtime-status, security ban, watch."
     )

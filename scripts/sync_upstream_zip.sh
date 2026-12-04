@@ -13,10 +13,10 @@
 set -eu
 APPLY=0
 [ "${1:-}" = "--apply" ] && APPLY=1
-URL=https://dl.nssurge.com/mac/v6/Surge-latest.zip
+URL="${SURGE_SKILL_ZIP_URL:-https://dl.nssurge.com/mac/v6/Surge-latest.zip}"
 SKILL="$(cd "$(dirname "$0")/.." && pwd)"
 OUT=/tmp/surge-upstream-zip
-ZIP="$OUT/Surge-latest.zip"
+ZIP="$OUT/Surge-$(echo "$URL" | sed 's|.*/||; s|\.zip$||').zip"
 mkdir -p "$OUT"; rm -rf "$OUT/Surge.app"
 
 if [ -s "$ZIP" ] && unzip -tq "$ZIP" >/dev/null 2>&1; then

@@ -1,6 +1,6 @@
 # Surge MCP 工具清单（Controller Protocol 46 / Surge 6.100.0 build 4048）
 
-官方运行时 `tools/list` 快照（iOS 27.0.1，采集于 2026-12-02）：共 64 个工具。每个工具带 annotations，客户端可据此判断是否需要确认；**参数以运行时 schema 为准**，本表只做索引。
+官方运行时 `tools/list` 快照（iOS 27.0.1，采集于 2026-12-04）：共 64 个工具。每个工具带 annotations，客户端可据此判断是否需要确认；**参数以运行时 schema 为准**，本表只做索引。
 
 ```sh
 surge-cli mcp tools                     # 当前实例的完整 tools/list JSON（含 inputSchema）

@@ -60,7 +60,8 @@ own rows.
 | `test` | `<type>` | environment diagnostics | see 3.3 |
 | `environment` | none | return current environment dictionary | |
 | `set` | `<key>=<value> ...` | update environment | see 4 |
-| `set-log-level` | `<level>` | change runtime log level | does not write profile, see 3.16 |
+| `set-log-level` | `<warning\|notify\|info\|verbose\|trace>` | change the device's log level | kept across restarts, not in the profile; unknown levels are rejected (protocol ≥46), see 3.16 |
+| `diagnostic-setting` | `list \| get <name> \| set <name> <value>` | per-device diagnostic settings: `log-level`, `log-file-size-limit`, `debug-cpu-usage`, `ponte-debug-notification` | protocol ≥46, see 3.16 |
 | `stop` | none | stop Surge | |
 | `kill` | `<connection-id>` | terminate a connection | |
 | `test-group` | `<group-name>` | retest a policy group immediately | |
@@ -741,12 +742,23 @@ Related commands:
 
 ```bash
 surge-cli set-log-level <log-level>
+surge-cli diagnostic-setting set log-level verbose
 surge-cli logbook <limit>
 surge-cli script-log <log-name> <session-id>
 ```
 
-- `set-log-level` changes the runtime file log level without modifying the
-  profile.
+- `set-log-level` changes the log level of the device. Since controller
+  protocol 46 the level is kept across restarts (before, a reload reset it to
+  the profile's `loglevel`) and an unknown level is an error instead of
+  falling back to `notify`. The profile no longer has a log level: `loglevel`,
+  `log-file-size-limit`, `debug-cpu-usage` and `debug-memory-usage` lines are ignored and dropped on
+  the next save.
+- `diagnostic-setting list | get <name> | set <name> <value>` (protocol ≥46)
+  reads and changes the per-device diagnostic settings: `log-level`,
+  `log-file-size-limit` (MB, 0 for the default), `debug-cpu-usage` (on/off; logs and reports sustained high CPU usage while
+  traffic is light) and `ponte-debug-notification` (on/off). Changes apply at
+  once and persist. Raise `log-level` to `verbose` only while investigating
+  and restore `notify` afterwards: `info` and above slow Surge down.
 - `logbook` displays recent structured logbook records, newest first. The
   payload is `{"records": [...], "truncated": <bool>}`; since controller
   protocol 27 the server caps the response size (about 3 MB on iOS, 15 MB on

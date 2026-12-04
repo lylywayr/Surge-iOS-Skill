@@ -1,6 +1,6 @@
 # 官方 CLI / MCP / Minis 映射
 
-来源：官方 [Surge Mac CLI](https://manual.nssurge.com/tools/cli.html) 与 [HTTP API](https://manual.nssurge.com/tools/http-api.html)（含 MCP），2026-11 页面。**MCP 工具名和参数以运行时 `surge-cli mcp tools` 为准**；本表是索引，不是 schema。
+来源：官方 [Surge Mac CLI](https://manual.nssurge.com/tools/cli.html) 与 [HTTP API](https://manual.nssurge.com/tools/http-api.html)（含 MCP），2026-12 页面。**MCP 工具名和参数以运行时 `surge-cli mcp tools` 为准**；本表是索引，不是 schema。
 
 ## 平台边界
 
@@ -49,7 +49,8 @@
 | `capture-session list\|dump\|data` | `list_capture_sessions` / `list_capture_session_requests` / `get_capture_session_body` | `capture-session`（也接受 `capture`） |
 | `dump traffic-stat-breakdown` | `dump_runtime_data` | `dump traffic-stat-breakdown` |
 | `dump traffic-stat-records` / `-hourly` / `dns-lookup-times` / `policy-usage` / `rule-usage` / `performance` | `dump_runtime_data` | `dump …` |
-| `environment` / `set` / `set-log-level` | `get_environment` / `set_environment` / `set_log_level` | 同名 |
+| `environment` / `set` / `set-log-level` / `diagnostic-setting` | `get_environment` / `set_environment` / `set_log_level` / `get_diagnostic_settings` + `set_diagnostic_setting` | 同名；`diagnostic-setting` 是 6.13 的设备级设置 |
+| （无官方 CLI 命令） | `restart_ponte_server` | `restart-ponte-server` 已映射 |
 | （无官方 CLI 命令） | `get_diagnostic_settings` / `set_diagnostic_setting` | 用 `mcp call`；设备级 log-level、log-file-size-limit、debug-cpu-usage、ponte-debug-notification |
 | `log` / `log watch` | `get_logs` / `watch_events`（`events=["log"]`） | `log [file\|memory]` / `log watch` |
 | `logbook` | `get_logbook` | 同名 |
