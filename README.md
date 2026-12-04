@@ -84,6 +84,7 @@ scripts/sync_upstream_zip.sh --apply   # 写入 command-reference.md / plugin-au
 ## 更新记录
 
 - 2026-12-02（仓库）：更名为 `Surge-iOS-Skill`；新增 `AGENTS.md`、`CLAUDE.md`、`.github/copilot-instructions.md`，明确「skill 在本仓、模块/规则在 NetWork-Module」的边界
+- 2026-12-04（2.3.0）：同步官方 **Surge 6.13.0 (13000)** 包 —— `diagnostic-setting`（设备级日志/调试设置，profile 里的旧 key 已废弃）、TLS `client-fingerprint` / `ech-config` / REALITY ML-DSA-65、Tailscale `listen-port` 与 `magic-dns-short-name`、WireGuard `private-key-keystore-name`、ECDSA P-256 MitM CA；新增 `references/surge-613.md`；MCP 映射补 `get_diagnostic_settings` / `set_diagnostic_setting`，回归 34 项；`sync_upstream_zip.sh` 支持 `SURGE_SKILL_ZIP_URL` 跟内测包
 - 2026-12-02（2.2.2）：重新生成 `references/mcp-tools.md` 到 **64 工具**，补 `get_diagnostic_settings` / `set_diagnostic_setting` / `restart_ponte_server`；修正 `UPSTREAM_VERSION` 为官方 Mac 包 **6.12.0 (12900)**；移除本地遗留的 `UPSTREAM_VERSIONCNmOIG`
 - 2026-12-02（2.2.1）：适配 build 4048 / 协议 46 / 64 工具；`references/diagnostics.md` 补 `rule explain` 字段契约（`steps` 恒空，ASN 只在 `matched-sub-rules`）；正文移除仓库与推送流程等环境内容
 - 2026-11-19（2.2.0）：适配 build 4034 / 协议 45 / 62 工具；补 `rulesets.md`、`plugin-authoring.md`、`sync_upstream_zip.sh`
